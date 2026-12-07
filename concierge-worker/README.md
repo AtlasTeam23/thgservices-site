@@ -8,7 +8,7 @@ The React widget lives in `../vite-app/src/components/concierge/`. The two halve
 |---|---|
 | `GET /health` | `{ok, llm: "anthropic"\|"mock"\|"unconfigured", email, turnstile, voice}`. Booleans say whether a secret is set; values are never shown. `voice` is `{stt: boolean, tts: "server", provider: "aura"\|"elevenlabs", configured: boolean, ttsModel: string}` once a paid voice is selected: `configured` says whether it can really run (Aura: the AI binding exists; ElevenLabs: the key and a voice id are set), `ttsModel` is the model it will use. `stt` is `false` as shipped (voice input is off) and `tts` is `"server"` (ElevenLabs); with no paid voice selected it is `{stt, tts: "browser"}`, which means no spoken replies. See "Voice". |
 | `POST /chat` | One visitor message in, one reply out: `{reply, intent, offerCallback, readyToConfirm, lead}`. See "The reply" below. |
-| `POST /lead` | A callback request. Emailed through Resend and optionally forwarded to a LeadQuik webhook. |
+| `POST /lead` | A callback request. Emailed through Resend. Optionally forwarded in the background to LeadQuik's inbound-lead-webhook (org THG AI Services & LeadQuik, slug `leadquik-internal`). |
 | `POST /stt` | Voice input: one short recording in, `{text, durationMs}` out (Whisper on Workers AI). **Switched off** (`VOICE_DAILY_STT_SECONDS=0`, so it answers `503`) and not called by the widget. See "Voice". |
 | `POST /checker/scan` | Free website checker: grades a site. Body `{url, profile?, force?, turnstileToken?, company_website?}`; answers the grader's grades plus `gated`. See "Website checker". |
 | `POST /checker/unlock` | Free website checker: the full breakdown, an action plan, the lead and the email. See "Website checker". |
@@ -151,9 +151,9 @@ Secrets, set with Wrangler and never stored in the repo:
 | Secret | Needed | If missing |
 |---|---|---|
 | `LLM_API_KEY` | yes | `/chat` answers `503 capacity / lead_only`; `/lead` still works |
-| `RESEND_API_KEY` | yes | `/lead` answers `502 delivery_failed` unless the LeadQuik hook succeeded |
+| `RESEND_API_KEY` | yes | `/lead` answers `502 delivery_failed`. The LeadQuik hook, if set, still runs in the background and cannot make `/lead` succeed. |
 | `TURNSTILE_SECRET_KEY` | recommended | Verification is skipped (one warning per isolate); `/health` shows `turnstile: false` |
-| `LEADQUIK_WEBHOOK_URL` | optional | The LeadQuik hook is skipped |
+| `LEADQUIK_WEBHOOK_URL` | optional | The LeadQuik hook is skipped. When set, each lead is POSTed in the background to LeadQuik's inbound-lead-webhook. The value is the full URL, including `business=leadquik-internal`, the zapier_inbound token, and `source=web`. |
 | `SITE_CHECKER_URL` | for the checker | `/checker/*` answers `503 checker_not_ready`; `/health` has no `checker` key. The grader function's URL. |
 | `SITE_CHECKER_SECRET` | for the checker | Same as above. Sent to the grader in the `x-checker-secret` header; must equal the grader's own secret. |
 | `CHECKER_LEADQUIK_URL` | for the checker | A gated sign-up's lead is not sent; its details are emailed to `LEAD_TO_EMAIL` instead. `/health` has no `checker` key. The lead intake URL, including its own token. |
@@ -178,7 +178,7 @@ Run each from this folder. Wrangler prompts for the value; type or paste it into
 npx wrangler secret put LLM_API_KEY          # Anthropic key named thg-concierge, with a monthly spend limit
 npx wrangler secret put RESEND_API_KEY       # Resend key scoped to sending from leadquik.com
 npx wrangler secret put TURNSTILE_SECRET_KEY # only once Turnstile is enabled, see below
-npx wrangler secret put LEADQUIK_WEBHOOK_URL # optional
+npx wrangler secret put LEADQUIK_WEBHOOK_URL # optional; full inbound-lead-webhook URL with token and source=web
 npx wrangler secret put ELEVENLABS_API_KEY   # only for the ElevenLabs voice, see "Setting up ElevenLabs"
 npx wrangler secret list                     # names only, never values
 ```
@@ -268,7 +268,7 @@ The helper answers only from `knowledge.md`. Its first sections were copied from
 - `readyToConfirm` is **derived by the server** from the cleaned `lead`: true exactly when it holds a non-empty `name` and a 10-digit `phone`. The model's own flag is ignored in both directions (it stays in the schema so the prompt can talk about wrapping up): a model that says `true` without a phone number gets `false`, and one that forgets to say `true` still gets `true` once the lead has both. So the widget's form appears on the reply that completes the pair, whatever the model wrote.
 - A widget that ignores `readyToConfirm` and `lead` keeps working: `reply`, `intent` and `offerCallback` mean what they always did.
 
-`POST /lead`, in order: read the body (128 KB cap, enough for a 60-entry transcript of 1,000-character messages plus the form) and validate (`400` with per-field messages; these do not use up the visitor's allowance) → per-IP limit (`429`) → Turnstile (`403`) → daily lead cap (`429`, the same `rate_limited` body) → deliver. If the limiter is down, the two limit checks are skipped and logged as `limiter_error` and the lead carries on to Turnstile and delivery: losing a lead to an infrastructure fault is the worse outcome. Email through Resend and the LeadQuik hook run side by side and the lead counts as delivered if either works (`delivery: "email" | "email+leadquik" | "leadquik"`). Resend gets one retry for failures a retry can fix, with one idempotency key so a retry cannot send twice. If every path fails the answer is `502 delivery_failed` and the widget shows the phone number. A lead counts against the daily cap when it is attempted, so a long Resend outage can use up the day's 100.
+`POST /lead`, in order: read the body (128 KB cap, enough for a 60-entry transcript of 1,000-character messages plus the form) and validate (`400` with per-field messages; these do not use up the visitor's allowance) → per-IP limit (`429`) → Turnstile (`403`) → daily lead cap (`429`, the same `rate_limited` body) → deliver. If the limiter is down, the two limit checks are skipped and logged as `limiter_error` and the lead carries on to Turnstile and delivery: losing a lead to an infrastructure fault is the worse outcome. Email through Resend is the delivery path the visitor waits on (`delivery: "email"`). The LeadQuik hook, when `LEADQUIK_WEBHOOK_URL` is set, is started with `ctx.waitUntil` and cannot fail the email or change the HTTP answer. Resend gets one retry for failures a retry can fix, with one idempotency key so a retry cannot send twice. If email fails the answer is `502 delivery_failed` and the widget shows the phone number (the CRM forward may still run in the background). A lead counts against the daily cap when it is attempted, so a long Resend outage can use up the day's 100.
 
 ### The lead email
 
@@ -276,24 +276,27 @@ To `developer@leadquik.com` from `THG AI Services <concierge@leadquik.com>`. Sub
 
 ### LeadQuik webhook payload
 
-When `LEADQUIK_WEBHOOK_URL` is set (https only; `http://localhost` is allowed for development), each lead is POSTed there as JSON with a 5 second timeout and no retry:
+When `LEADQUIK_WEBHOOK_URL` is set (https only; `http://localhost` is allowed for development), each lead is POSTed there as JSON in the background (`ctx.waitUntil`) with a 5 second timeout and no retry. A failure logs a status code (or `0`) only and never fails the email. The Worker does not send an auto-reply to the visitor.
+
+The secret is the full inbound-lead-webhook URL for org **THG AI Services & LeadQuik** (slug `leadquik-internal`), including the zapier_inbound token. Put `source=web` on it (the Worker also forces `source=web` on the query string so a mis-copied `source=other` cannot slip through). Never put the token in this repo.
+
+```
+https://<project>.supabase.co/functions/v1/inbound-lead-webhook?business=leadquik-internal&token=<zapier_inbound token>&source=web
+```
+
+Body (inbound-lead-webhook field names; `need` maps to `service_needed`; callback window, business, and a truncated transcript go in `notes`):
 
 ```json
 {
   "name": "Jane Doe",
   "phone": "7705551234",
   "email": "jane@example.com",
-  "business": "Doe Plumbing",
-  "need": "Missed calls after hours",
-  "callbackWindow": "morning_9_11",
-  "source": "thgservices.io concierge",
-  "transcript": [{ "role": "user", "content": "What do you do?", "at": "2026-11-03T21:00:10.000Z" }],
-  "consent": true,
-  "createdAt": "2026-11-03T21:05:30.000Z"
+  "service_needed": "Missed calls after hours",
+  "notes": "Callback window: Weekday morning (9–11 AM ET)\nBusiness: Doe Plumbing\n\nChat:\nYou: What do you do?\nTHG AI Concierge Agent: We help local businesses save time with AI."
 }
 ```
 
-`phone` is ten digits with no punctuation, `email` is `""` when none was given, `callbackWindow` is one of `morning_9_11`, `midday_11_1`, `afternoon_1_3`, `late_afternoon_3_5`. The type is `LeadQuikPayload` in `src/leadquik.ts`.
+`phone` is ten digits with no punctuation, `email` is `""` when none was given. Notes are capped at 4,000 characters and keep the most recent 20 chat turns. The type is `LeadQuikPayload` in `src/leadquik.ts`. The lead `source` is the query string (`web`), not a body field.
 
 ## Voice (spoken replies and the greeting)
 
@@ -471,7 +474,7 @@ GA4 is not installed on the site yet, so the widget's `track()` calls do nothing
 | `403 {"error":"origin_not_allowed"}` | The browser's origin is not in `ALLOWED_ORIGINS`. Add it in `wrangler.jsonc` and redeploy. |
 | `429` straight away in local dev | The shared local bucket is used up. Use your own `CF-Connecting-IP` header or delete `.wrangler/state`. |
 | `/chat` answers `503 lead_only` | `LLM_API_KEY` is not set, `DAILY_LLM_CAP` is 0 or was reached, the model failed twice, or the limiter was unreachable (`limiter_error` in the logs). Check `/health` and `npx wrangler tail`. |
-| `/lead` answers `502` | No `RESEND_API_KEY` (or it is wrong) and no working LeadQuik hook. Check `/health` and `npx wrangler tail` for `resend_error` lines. |
+| `/lead` answers `502` | No `RESEND_API_KEY` (or it is wrong). The LeadQuik hook does not change this answer. Check `/health` and `npx wrangler tail` for `resend_error` lines. |
 | `/lead` answers `403 verification_failed` | Turnstile is on but the page sent no token. See "Enabling Turnstile later". |
 | `/stt` answers `503 voice_unavailable` | `reason: "budget"`: the session's 180 seconds or the day's 9,000 are used up, or a `VOICE_*` budget is 0. `reason: "server"`: there is no `ai` binding (`/health` says `voice.stt: false`), Workers AI failed twice (`stt_error` lines in `npx wrangler tail`), or the limiter was unreachable (`limiter_error`). Under `wrangler dev`, also check `npx wrangler whoami`: the binding runs on your account. |
 | `/stt` answers `400 bad_audio` for a real recording | The file's label is not `audio/webm`, `audio/mp4`, `audio/ogg` or `audio/wav`. With curl add `;type=audio/wav`. |
