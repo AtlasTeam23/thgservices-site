@@ -1,5 +1,18 @@
 import { useEffect, useRef } from 'react';
 
+import { isConciergeEnabled } from '../components/concierge';
+import { PHONE_DISPLAY, PHONE_HREF } from '../components/concierge/copy';
+import {
+  HERO_EYEBROW,
+  HERO_LEDE,
+  HERO_LINE_1,
+  HERO_LINE_2,
+  HERO_PROOF,
+  HERO_TRY_LABEL,
+  PRIMARY_CTA,
+} from '../lib/site/offer';
+import { openTryChat } from '../lib/site/tryChat';
+
 type Msg = { c: 'in' | 'out'; t: string; m: string };
 
 const SCRIPTS: Msg[][] = [
@@ -20,8 +33,8 @@ const SCRIPTS: Msg[][] = [
   ],
 ];
 
-const LINE_1 = ['Software', 'built', 'by'];
-const LINE_2 = ['an', 'operator,', 'not', 'a', 'vendor.'];
+const LINE_1 = HERO_LINE_1;
+const LINE_2 = HERO_LINE_2;
 
 export default function Hero() {
   const feedRef = useRef<HTMLDivElement>(null);
@@ -93,6 +106,9 @@ export default function Hero() {
     };
   }, []);
 
+  // A production build with no chat Worker has nothing to open, so the phone takes its place.
+  const tryEnabled = isConciergeEnabled();
+
   const smooth = (href: string) => (e: React.MouseEvent) => {
     e.preventDefault();
     document.querySelector(href)?.scrollIntoView({ behavior: 'smooth' });
@@ -135,10 +151,10 @@ export default function Hero() {
           <span className="sub">AI SERVICES</span>
         </a>
         <nav className="pill">
-          <a href="#why" onClick={smooth('#why')}>Why</a>
-          <a href="#products" onClick={smooth('#products')}>Products</a>
-          <a href="#consulting" onClick={smooth('#consulting')}>Consulting</a>
-          <a href="#capabilities" onClick={smooth('#capabilities')}>Capabilities</a>
+          <a href="#why" onClick={smooth('#why')}>Problems</a>
+          <a href="#fixes" onClick={smooth('#fixes')}>The fix</a>
+          <a href="#how" onClick={smooth('#how')}>How it works</a>
+          <a href="#consulting" onClick={smooth('#consulting')}>Services</a>
           <a href="#about" onClick={smooth('#about')}>About</a>
           <a className="cta" href="#contact" onClick={smooth('#contact')} data-cta-id="nav_contact" data-cta-label="Contact us">Contact us</a>
         </nav>
@@ -148,7 +164,7 @@ export default function Hero() {
         <div>
           <div className="eyebrow">
             <span className="dot" />
-            SOFTWARE STUDIO · WOODSTOCK, GA
+            {HERO_EYEBROW}
           </div>
           <h1>
             <span className="line">
@@ -163,7 +179,7 @@ export default function Hero() {
                   {i < LINE_1.length - 1 ? ' ' : null}
                 </span>
               ))}
-            </span>
+            </span>{' '}
             <span className="soft">
               {LINE_2.map((w, i) => (
                 <span key={w + i}>
@@ -178,44 +194,39 @@ export default function Hero() {
               ))}
             </span>
           </h1>
-          <p className="lede">
-            THG AI Services is the software studio of a 25-year
-            entrepreneur — a multi-state operator who&rsquo;s been
-            running companies since long before the apps existed.
-            LeadQuik is our flagship, with more products in the
-            pipeline.
-          </p>
+          <p className="lede">{HERO_LEDE}</p>
           <div className="actions">
             <a
               className="btn primary"
-              href="#products"
-              onClick={smooth('#products')}
-              data-cta-id="hero_products"
-              data-cta-label="Our products"
+              href={PRIMARY_CTA.href}
+              onClick={PRIMARY_CTA.href.startsWith('#') ? smooth(PRIMARY_CTA.href) : undefined}
+              data-cta-id="hero_primary"
+              data-cta-label={PRIMARY_CTA.label}
             >
-              Our products →
+              {PRIMARY_CTA.label} →
             </a>
-            <a
-              className="btn ghost"
-              href="#contact"
-              onClick={smooth('#contact')}
-              data-cta-id="hero_contact"
-              data-cta-label="Contact us"
-            >
-              Contact us
-            </a>
+            {tryEnabled ? (
+              <button
+                type="button"
+                className="btn ghost"
+                onClick={openTryChat}
+                data-cta-id="hero_try"
+                data-cta-label={HERO_TRY_LABEL}
+              >
+                {HERO_TRY_LABEL}
+              </button>
+            ) : (
+              <a className="btn ghost" href={PHONE_HREF}>
+                Call {PHONE_DISPLAY}
+              </a>
+            )}
           </div>
           <div className="proof">
-            <div className="chips">
-              <span style={{ background: '#2563EB' }}>LQ</span>
-              <span style={{ background: '#0EA5E9' }}>BB</span>
-              <span style={{ background: '#6366F1' }}>ML</span>
-              <span style={{ background: '#1E3A8A' }}>CP</span>
-            </div>
+            <span className="proof-dot" aria-hidden="true" />
             <span className="proof-text">
-              <span>Multiple products shipped</span>
+              <span>{HERO_PROOF[0]}</span>
               <span className="sep"> · </span>
-              <span>More in the pipeline</span>
+              <span>{HERO_PROOF[1]}</span>
             </span>
           </div>
         </div>
@@ -399,6 +410,7 @@ export default function Hero() {
           padding: 13px 20px; border-radius: 12px; font-size: 14.5px; font-weight: 600;
           text-decoration: none; transition: .2s;
         }
+        .hero-v2 button.btn { font-family: inherit; cursor: pointer; }
         .hero-v2 .btn.primary {
           background: var(--v2-blue); color: #fff;
           box-shadow: 0 8px 30px rgba(37, 99, 235, .45), inset 0 1px 0 rgba(255, 255, 255, .2);
@@ -411,20 +423,15 @@ export default function Hero() {
         .hero-v2 .btn.ghost:hover { background: rgba(255, 255, 255, .09); }
         .hero-v2 .proof {
           display: inline-flex; align-items: center; gap: 12px; margin-top: 34px;
-          padding: 7px 14px 7px 7px; border: 1px solid var(--v2-line); border-radius: 999px;
+          padding: 8px 16px 8px 14px; border: 1px solid var(--v2-line); border-radius: 999px;
           background: rgba(10, 20, 46, .5); backdrop-filter: blur(10px);
           font-size: 13px; color: var(--v2-silver);
           opacity: 0; animation: v2-rise .9s 1.3s forwards;
         }
-        .hero-v2 .chips { display: flex; }
-        .hero-v2 .chips span {
-          width: 26px; height: 26px; border-radius: 50%;
-          border: 2px solid var(--v2-navy-2);
-          display: grid; place-items: center;
-          font-size: 8.5px; letter-spacing: -.02em; font-weight: 700; color: #fff;
-          margin-left: -8px;
+        .hero-v2 .proof-dot {
+          flex: none; width: 8px; height: 8px; border-radius: 50%;
+          background: #34D399; box-shadow: 0 0 0 4px rgba(52, 211, 153, .18);
         }
-        .hero-v2 .chips span:first-child { margin-left: 0; }
 
         .hero-v2 .card {
           position: relative; border: 1px solid var(--v2-line); border-radius: 22px;

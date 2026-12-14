@@ -88,6 +88,8 @@ The other existing `concierge_*` events keep firing through the alias with `bran
 
 `data-cta-id` / `data-cta-label` to add: `hero_products` "Our products", `hero_contact` "Contact us", `nav_contact` "Contact us" (hero pill), `products_start_conversation` "Start a Conversation", `consulting_book` "Book a Conversation", `concierge_try` "Try it now", `about_contact` "Get in Touch". Attributes only; no other changes to those components.
 
+Updated 2026-12-13 (pain-point homepage): `hero_products` and `hero_contact` are replaced by `hero_primary` (label is the main call-to-action text from `src/lib/site/offer.ts`) and `hero_try` "Try the AI helper". Added `why_primary`, `fixes_primary` and `how_primary` (same label as `hero_primary`), `fixes_try` "Try it now" and `fixes_leadquik` "See LeadQuik". Phone buttons carry no CTA id; they report `phone_call_click` with the section as `link_location`.
+
 ### 2.4 `/from-estimate`
 
 - `App.tsx`: add `<Route path="/from-estimate" element={<Home fromEstimate />} />` and a `<RouteTracker />` inside `BrowserRouter` (it can live in `App.tsx` above `<Routes>`).

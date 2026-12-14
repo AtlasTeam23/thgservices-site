@@ -1,11 +1,13 @@
 import { useLenis } from '../hooks/useLenis';
 import Hero from '../sections/Hero';
-import Problem from '../sections/Problem';
+import PainPoints from '../sections/PainPoints';
+import Fixes from '../sections/Fixes';
+import HowItWorks from '../sections/HowItWorks';
+import Faq from '../sections/Faq';
 import Work from '../sections/Work';
 import FeaturedApp from '../sections/FeaturedApp';
 import Consulting from '../sections/Consulting';
 import AiConcierge from '../sections/AiConcierge';
-import Capabilities from '../sections/Capabilities';
 import About from '../sections/About';
 import BrandArc from '../sections/BrandArc';
 import Footer from '../sections/Footer';
@@ -18,14 +20,17 @@ export default function Home({ fromEstimate = false }: { fromEstimate?: boolean 
     <>
       <main>
         {fromEstimate && <FromEstimateWelcome />}
+        {/* Pain first, then the fix, then proof, then the ask. */}
         <Hero />
+        <PainPoints />
+        <Fixes />
         <AiConcierge />
+        <HowItWorks />
+        <Consulting />
+        <About />
         <Work />
         <FeaturedApp />
-        <Consulting />
-        <Problem />
-        <Capabilities />
-        <About />
+        <Faq />
         <BrandArc />
       </main>
       <Footer />
