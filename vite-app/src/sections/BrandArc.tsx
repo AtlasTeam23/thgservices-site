@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import ContactForm from '../components/ContactForm';
+import { PHONE_DISPLAY, PHONE_HREF } from '../components/concierge/copy';
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -130,7 +131,7 @@ export default function BrandArc() {
             lineHeight: 1.05,
           }}
         >
-          Talk to us.
+          Tell us where the leads are slipping.
         </h2>
 
         <p
@@ -145,8 +146,12 @@ export default function BrandArc() {
             marginRight: 'auto',
           }}
         >
-          Customers, partners, investors, or anyone curious about what we’re
-          building — we’d like to hear from you.
+          Send a message and tell us what&rsquo;s getting missed: calls,
+          replies, follow-ups, or the office work. Or call{' '}
+          <a href={PHONE_HREF} style={{ color: 'inherit', fontWeight: 600 }}>
+            {PHONE_DISPLAY}
+          </a>
+          .
         </p>
 
         <ContactForm />

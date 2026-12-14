@@ -1,5 +1,6 @@
-import { reset } from 'cloudflare:test';
+import { createExecutionContext, reset, waitOnExecutionContext } from 'cloudflare:test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import worker from '../src/index';
 import { globalLeadName } from '../src/limits';
 import { call, randomIp, randomUuid, testEnv } from './helpers';
 
@@ -109,25 +110,27 @@ describe('POST /lead delivery', () => {
     expect(net.calls).toHaveLength(0);
   });
 
-  it('answers 200 delivery: leadquik when Resend fails but the LeadQuik hook succeeds', async () => {
+  it('answers 502 when Resend fails even if the LeadQuik hook succeeds', async () => {
     const net = stubNetwork({ resend: [500, 500], leadquik: [200] });
     const res = await post(validLead(), { env: resendEnv({ LEADQUIK_WEBHOOK_URL: LEADQUIK_URL }) });
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true, delivery: 'leadquik' });
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({ ok: false, error: 'delivery_failed' });
     expect(net.leadquik()).toHaveLength(1);
   });
 
-  it('answers 200 delivery: leadquik when only the hook is configured', async () => {
+  it('answers 502 when only the hook is configured (email is the delivery path)', async () => {
     const net = stubNetwork({ leadquik: [200] });
     const res = await post(validLead(), { env: testEnv({ LEADQUIK_WEBHOOK_URL: LEADQUIK_URL }) });
-    expect(await res.json()).toEqual({ ok: true, delivery: 'leadquik' });
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({ ok: false, error: 'delivery_failed' });
     expect(net.resend()).toHaveLength(0);
+    expect(net.leadquik()).toHaveLength(1);
   });
 
-  it('answers 200 delivery: email+leadquik when both succeed', async () => {
+  it('answers 200 delivery: email when both succeed; LeadQuik still runs in the background', async () => {
     const net = stubNetwork({ resend: [200], leadquik: [200] });
     const res = await post(validLead(), { env: resendEnv({ LEADQUIK_WEBHOOK_URL: LEADQUIK_URL }) });
-    expect(await res.json()).toEqual({ ok: true, delivery: 'email+leadquik' });
+    expect(await res.json()).toEqual({ ok: true, delivery: 'email' });
     expect(net.resend()).toHaveLength(1);
     expect(net.leadquik()).toHaveLength(1);
   });
@@ -139,11 +142,44 @@ describe('POST /lead delivery', () => {
     expect(await res.json()).toEqual({ ok: true, delivery: 'email' });
   });
 
-  it('answers 502 when both Resend and the hook fail', async () => {
+  it('answers 502 when Resend fails, even if the hook also fails', async () => {
     stubNetwork({ resend: [500, 500], leadquik: [new TypeError('down')] });
     const res = await post(validLead(), { env: resendEnv({ LEADQUIK_WEBHOOK_URL: LEADQUIK_URL }) });
     expect(res.status).toBe(502);
     expect(await res.json()).toEqual({ ok: false, error: 'delivery_failed' });
+  });
+
+  it('answers from email without waiting for a hanging LeadQuik hook', async () => {
+    let releaseHung: (value: Response) => void = () => undefined;
+    const hung = new Promise<Response>((resolve) => {
+      releaseHung = resolve;
+    });
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const host = new URL(String(input)).host;
+      if (host === 'api.resend.com') {
+        return new Response(JSON.stringify({ id: 'stub' }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      if (host === 'hooks.leadquik.example') return hung;
+      throw new Error(`unexpected network call to ${host}`);
+    });
+
+    const ctx = createExecutionContext();
+    const request = new Request('https://concierge.test/lead', {
+      method: 'POST',
+      headers: {
+        Origin: 'https://thgservices.io',
+        'Content-Type': 'application/json',
+        'CF-Connecting-IP': randomIp(),
+      },
+      body: JSON.stringify(validLead()),
+    });
+    const started = Date.now();
+    const res = await worker.fetch(request, resendEnv({ LEADQUIK_WEBHOOK_URL: LEADQUIK_URL }), ctx);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, delivery: 'email' });
+    expect(Date.now() - started).toBeLessThan(2000);
+    releaseHung(new Response('{}', { status: 200 }));
+    await waitOnExecutionContext(ctx);
   });
 
   it('does not call LeadQuik when the hook URL is empty or blank', async () => {
@@ -163,34 +199,30 @@ describe('POST /lead delivery', () => {
     expect(net.leadquik()).toHaveLength(0);
   });
 
-  it('posts the documented LeadQuik payload', async () => {
+  it('posts the inbound-lead-webhook payload and forces source=web on the hook URL', async () => {
     const net = stubNetwork({ resend: [200], leadquik: [200] });
     const lead = validLead({ phone: '1-770-555-1234', email: '' });
     await post(lead, { env: resendEnv({ LEADQUIK_WEBHOOK_URL: LEADQUIK_URL }) });
 
     const request = net.leadquik()[0]!;
-    expect(request.url).toBe(LEADQUIK_URL);
+    const postedUrl = new URL(request.url);
+    expect(postedUrl.origin + postedUrl.pathname).toBe(LEADQUIK_URL);
+    expect(postedUrl.searchParams.get('source')).toBe('web');
     expect(request.init?.method).toBe('POST');
     expect(new Headers(request.init?.headers).get('Content-Type')).toBe('application/json');
     const payload = JSON.parse(String(request.init?.body)) as Record<string, unknown>;
-    expect(Object.keys(payload).sort()).toEqual(
-      ['business', 'callbackWindow', 'consent', 'createdAt', 'email', 'name', 'need', 'phone', 'source', 'transcript'].sort(),
-    );
+    expect(Object.keys(payload).sort()).toEqual(['email', 'name', 'notes', 'phone', 'service_needed']);
     expect(payload).toMatchObject({
       name: 'Jane Doe',
       phone: '7705551234',
       email: '',
-      business: 'Doe Plumbing',
-      need: 'Missed calls after hours',
-      callbackWindow: 'midday_11_1',
-      source: 'thgservices.io concierge',
-      consent: true,
+      service_needed: 'Missed calls after hours',
     });
-    expect(new Date(String(payload.createdAt)).toISOString()).toBe(payload.createdAt);
-    expect(payload.transcript).toEqual([
-      { role: 'user', content: 'What do you do?', at: '2026-11-03T21:00:10.000Z' },
-      { role: 'assistant', content: 'We help local businesses save time with AI.', at: '2026-11-03T21:00:14.000Z' },
-    ]);
+    expect(String(payload.notes)).toContain('Callback window: Midday (11 AM–1 PM ET)');
+    expect(String(payload.notes)).toContain('Business: Doe Plumbing');
+    expect(String(payload.notes)).toContain('You: What do you do?');
+    expect(payload).not.toHaveProperty('source');
+    expect(payload).not.toHaveProperty('transcript');
   });
 
   it('leaves reply_to out of the email when the visitor gave no address', async () => {
@@ -207,10 +239,20 @@ describe('POST /lead delivery', () => {
     vi.spyOn(console, 'error').mockImplementation(capture);
     stubNetwork({ resend: [500, 500] });
     await post(validLead(), { env: resendEnv() });
-    stubNetwork({ resend: [200] });
-    await post(validLead(), { env: resendEnv() });
+    stubNetwork({ resend: [200], leadquik: [500] });
+    await post(validLead(), {
+      env: resendEnv({ LEADQUIK_WEBHOOK_URL: `${LEADQUIK_URL}?token=placeholder-not-a-real-token` }),
+    });
     const text = lines.join('\n');
-    for (const secret of ['Jane', 'Doe Plumbing', '7705551234', 'jane@example.com', 'What do you do', 'placeholder-not-a-real-key']) {
+    for (const secret of [
+      'Jane',
+      'Doe Plumbing',
+      '7705551234',
+      'jane@example.com',
+      'What do you do',
+      'placeholder-not-a-real-key',
+      'placeholder-not-a-real-token',
+    ]) {
       expect(text, secret).not.toContain(secret);
     }
   });
@@ -557,10 +599,12 @@ describe('POST /lead secrets are trimmed once and used trimmed', () => {
   });
 
   it('calls the LeadQuik hook at its trimmed URL', async () => {
-    const net = stubNetwork({ leadquik: [200] });
-    const res = await post(validLead(), { env: testEnv({ LEADQUIK_WEBHOOK_URL: `\n  ${LEADQUIK_URL}  ` }) });
-    expect(await res.json()).toEqual({ ok: true, delivery: 'leadquik' });
-    expect(net.leadquik()[0]!.url).toBe(LEADQUIK_URL);
+    const net = stubNetwork({ resend: [200], leadquik: [200] });
+    const res = await post(validLead(), { env: resendEnv({ LEADQUIK_WEBHOOK_URL: `\n  ${LEADQUIK_URL}  ` }) });
+    expect(await res.json()).toEqual({ ok: true, delivery: 'email' });
+    const postedUrl = new URL(net.leadquik()[0]!.url);
+    expect(postedUrl.origin + postedUrl.pathname).toBe(LEADQUIK_URL);
+    expect(postedUrl.searchParams.get('source')).toBe('web');
   });
 
   it('treats a whitespace-only hook URL as not configured', async () => {

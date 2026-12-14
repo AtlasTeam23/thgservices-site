@@ -5,11 +5,12 @@ import { useIsMobile } from '../hooks/use-mobile';
 import { CHECKER_LINKS_LIVE, CHECKER_LINK_LABEL, CHECKER_PATH } from '../lib/checker/config';
 
 const navLinks = [
-  { label: 'Why', href: '#why' },
-  { label: 'Products', href: '#products' },
-  { label: 'Consulting', href: '#consulting' },
-  { label: 'Capabilities', href: '#capabilities' },
+  { label: 'Problems', href: '#why' },
+  { label: 'The fix', href: '#fixes' },
+  { label: 'How it works', href: '#how' },
+  { label: 'Services', href: '#consulting' },
   { label: 'About', href: '#about' },
+  { label: 'Products', href: '#products' },
   { label: 'Contact', href: '#contact' },
   // Shown only once the checker launches publicly (one constant, lib/checker/config.ts).
   ...(CHECKER_LINKS_LIVE ? [{ label: CHECKER_LINK_LABEL, href: CHECKER_PATH }] : []),

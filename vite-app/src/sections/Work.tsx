@@ -478,7 +478,7 @@ export default function Work() {
               marginBottom: '20px',
             }}
           >
-            Products
+            Proof we build
           </span>
           <h2
             className="font-heading-xl"
@@ -488,8 +488,8 @@ export default function Work() {
               margin: 0,
             }}
           >
-            Multiple products shipped. More in the pipeline. Plus apps
-            built for clients.
+            We don&rsquo;t resell someone else&rsquo;s software. We build
+            and run our own.
           </h2>
           <p
             style={{

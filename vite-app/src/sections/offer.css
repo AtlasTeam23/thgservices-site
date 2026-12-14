@@ -1,0 +1,223 @@
+/* Shared styles for the pain-point sections: PainPoints, Fixes, HowItWorks, Faq. */
+.ofr {
+  width: 100%;
+  position: relative;
+  overflow: hidden;
+  padding: clamp(72px, 9vw, 128px) clamp(24px, 5vw, 80px);
+  background-color: var(--thg-bg-section);
+  border-top: 1px solid var(--thg-bg-section-border);
+  transition: background-color 0.3s ease;
+}
+.ofr { --ofr-accent: #7AA2FF; }
+[data-theme='light'] .ofr { --ofr-accent: #1D4ED8; }
+.ofr.ofr-page { background-color: var(--thg-bg-page); }
+.ofr-inner { position: relative; max-width: 1280px; margin: 0 auto; }
+.ofr-glow {
+  position: absolute; pointer-events: none;
+  width: 55%; height: 120%; top: -20%;
+  background: radial-gradient(ellipse 60% 50% at 50% 50%, rgba(37, 99, 235, 0.08) 0%, transparent 70%);
+}
+.ofr-glow.right { right: -12%; }
+.ofr-glow.left { left: -12%; }
+
+.ofr-eyebrow { display: block; margin-bottom: 20px; color: var(--ofr-accent); }
+.ofr-heading { margin: 0; max-width: 860px; color: var(--thg-text-primary); text-wrap: balance; }
+.ofr-intro {
+  margin: 22px 0 0; max-width: 640px;
+  font-family: 'Outfit', sans-serif; font-size: clamp(16px, 1.3vw, 19px); line-height: 1.6;
+  color: var(--thg-text-secondary);
+}
+
+/* Scroll-in fade. hooks/useReveal.ts adds the two classes; without them
+   (no script, no IntersectionObserver, reduced motion) everything is visible. */
+.reveal-ready [data-reveal] { opacity: 0; transform: translateY(24px); }
+.reveal-ready.reveal-in [data-reveal] {
+  opacity: 1; transform: none;
+  transition: opacity 0.7s cubic-bezier(0.2, 0.7, 0.2, 1), transform 0.7s cubic-bezier(0.2, 0.7, 0.2, 1);
+  transition-delay: calc(var(--reveal-i, 0) * 60ms);
+}
+
+/* Pain cards */
+.ofr-pains {
+  display: grid; grid-template-columns: 1fr; gap: 16px;
+  margin: clamp(36px, 5vw, 56px) 0 0; padding: 0; list-style: none;
+}
+.ofr-pain {
+  padding: 26px 26px 28px;
+  border: 1px solid var(--thg-border-subtle); border-radius: 12px;
+  background: var(--thg-bg-elevated);
+}
+.ofr-pain-num {
+  display: block; margin-bottom: 14px;
+  font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.12em;
+  color: var(--thg-text-quaternary);
+}
+.ofr-pain h3 {
+  margin: 0 0 10px;
+  font-family: 'Outfit', sans-serif; font-size: 20px; font-weight: 600; line-height: 1.25;
+  letter-spacing: -0.01em; color: var(--thg-text-primary);
+}
+.ofr-pain p {
+  margin: 0;
+  font-family: 'Outfit', sans-serif; font-size: 15.5px; line-height: 1.55;
+  color: var(--thg-text-secondary);
+}
+
+/* Stat band */
+.ofr-band {
+  display: grid; grid-template-columns: 1fr; gap: 24px; align-items: stretch;
+  margin-top: clamp(28px, 4vw, 48px);
+}
+.ofr-band > * { min-width: 0; }
+.ofr-band-photo {
+  border-radius: 12px; overflow: hidden; border: 1px solid var(--thg-border-subtle);
+  aspect-ratio: 16 / 9;
+}
+.ofr-band-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ofr-stat {
+  display: flex; flex-direction: column; justify-content: center;
+  padding: clamp(28px, 4vw, 44px);
+  border: 1px solid rgba(37, 99, 235, 0.25); border-radius: 12px;
+  background: linear-gradient(180deg, rgba(37, 99, 235, 0.07) 0%, rgba(37, 99, 235, 0) 100%);
+}
+.ofr-stat-figure {
+  font-family: 'Outfit', sans-serif; font-weight: 700; line-height: 0.95; letter-spacing: -0.03em;
+  font-size: clamp(56px, 7vw, 88px); color: var(--thg-text-primary); margin-bottom: 14px;
+}
+.ofr-stat-figure span { color: #2563EB; }
+.ofr-stat-text {
+  margin: 0 0 12px; max-width: 460px;
+  font-family: 'Outfit', sans-serif; font-size: 17px; line-height: 1.5; color: var(--thg-text-primary);
+}
+.ofr-stat-source {
+  font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.08em;
+  text-transform: uppercase; color: var(--thg-text-secondary);
+}
+.ofr-close {
+  margin: 22px 0 0; padding-top: 22px; border-top: 1px solid var(--thg-border-subtle);
+  font-family: 'Outfit', sans-serif; font-size: 18px; font-weight: 600; line-height: 1.4;
+  color: var(--thg-text-primary);
+}
+
+/* Fix cards */
+.ofr-fixes {
+  display: grid; grid-template-columns: 1fr; gap: 16px;
+  margin: clamp(36px, 5vw, 56px) 0 0; padding: 0; list-style: none;
+}
+.ofr-fix {
+  display: flex; flex-direction: column;
+  padding: 24px 26px 26px;
+  border: 1px solid var(--thg-border-subtle); border-radius: 12px;
+  background: var(--thg-bg-elevated);
+}
+.ofr-fix-leak {
+  display: flex; align-items: center; gap: 8px; margin-bottom: 16px;
+  font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.1em;
+  text-transform: uppercase; color: var(--thg-text-secondary);
+}
+.ofr-fix-leak b { color: var(--ofr-accent); font-weight: 500; }
+.ofr-fix h3 {
+  margin: 0 0 10px;
+  font-family: 'Outfit', sans-serif; font-size: 20px; font-weight: 600; line-height: 1.25;
+  letter-spacing: -0.01em; color: var(--thg-text-primary);
+}
+.ofr-fix p {
+  margin: 0;
+  font-family: 'Outfit', sans-serif; font-size: 15.5px; line-height: 1.55;
+  color: var(--thg-text-secondary);
+}
+.ofr-fix-foot {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px;
+  margin-top: auto; padding-top: 20px;
+}
+.ofr-fix-tool {
+  font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.08em;
+  text-transform: uppercase; color: var(--thg-text-secondary);
+}
+.ofr-link {
+  display: inline-flex; align-items: center; min-height: 44px; padding: 0; border: 0; background: none;
+  font-family: 'Outfit', sans-serif; font-size: 14.5px; font-weight: 600;
+  color: var(--ofr-accent); text-decoration: none; cursor: pointer;
+}
+.ofr-link:hover { text-decoration: underline; }
+
+/* Steps */
+.ofr-steps {
+  display: grid; grid-template-columns: 1fr; gap: 16px;
+  margin: clamp(36px, 5vw, 56px) 0 0; padding: 0; list-style: none; counter-reset: ofr-step;
+}
+.ofr-step {
+  counter-increment: ofr-step;
+  padding: 28px 26px 30px;
+  border: 1px solid var(--thg-border-subtle); border-radius: 12px;
+  background: var(--thg-bg-elevated);
+}
+.ofr-step::before {
+  content: counter(ofr-step);
+  display: grid; place-items: center; width: 40px; height: 40px; margin-bottom: 20px;
+  border-radius: 50%; background: #2563EB; color: #fff;
+  font-family: 'Outfit', sans-serif; font-size: 17px; font-weight: 700;
+}
+.ofr-step h3 {
+  margin: 0 0 10px;
+  font-family: 'Outfit', sans-serif; font-size: 21px; font-weight: 600; line-height: 1.25;
+  color: var(--thg-text-primary);
+}
+.ofr-step p {
+  margin: 0;
+  font-family: 'Outfit', sans-serif; font-size: 15.5px; line-height: 1.55;
+  color: var(--thg-text-secondary);
+}
+
+/* Call-to-action row */
+.ofr-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; margin-top: clamp(28px, 4vw, 44px); }
+.ofr-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 48px; padding: 13px 22px; border-radius: 12px;
+  font-family: 'Outfit', sans-serif; font-size: 15px; font-weight: 600; text-decoration: none;
+  transition: background-color 0.2s, transform 0.2s;
+}
+.ofr-btn.primary {
+  background: #2563EB; color: #fff;
+  box-shadow: 0 8px 30px rgba(37, 99, 235, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+.ofr-btn.primary:hover { background: #1E40AF; transform: translateY(-1px); }
+.ofr-btn.ghost {
+  border: 1px solid var(--thg-border-medium); color: var(--thg-text-primary);
+  background: var(--thg-bg-elevated-strong);
+}
+.ofr-btn.ghost:hover { background: var(--thg-bg-input-focus); }
+
+/* FAQ */
+.ofr-faq { margin-top: clamp(28px, 4vw, 44px); max-width: 860px; border-top: 1px solid var(--thg-border-subtle); }
+.ofr-faq details { border-bottom: 1px solid var(--thg-border-subtle); }
+.ofr-faq summary {
+  display: flex; align-items: center; justify-content: space-between; gap: 20px;
+  min-height: 44px; padding: 22px 0; cursor: pointer; list-style: none;
+  font-family: 'Outfit', sans-serif; font-size: 19px; font-weight: 600; line-height: 1.3;
+  color: var(--thg-text-primary);
+}
+.ofr-faq summary::-webkit-details-marker { display: none; }
+.ofr-faq summary::after {
+  content: '+'; flex: none; font-size: 24px; font-weight: 400; line-height: 1; color: var(--ofr-accent);
+  transition: transform 0.2s;
+}
+.ofr-faq details[open] summary::after { transform: rotate(45deg); }
+.ofr-faq p {
+  margin: 0; padding: 0 0 24px; max-width: 700px;
+  font-family: 'Outfit', sans-serif; font-size: 16px; line-height: 1.6;
+  color: var(--thg-text-secondary);
+}
+
+@media (min-width: 640px) {
+  .ofr-pains, .ofr-fixes { grid-template-columns: 1fr 1fr; }
+}
+@media (min-width: 900px) {
+  .ofr-band { grid-template-columns: 1fr 1fr; }
+  /* Side by side, the photo fills its column to the stat card's height. */
+  .ofr-band-photo { aspect-ratio: auto; min-height: 300px; }
+  .ofr-steps { grid-template-columns: repeat(3, 1fr); }
+}
+@media (min-width: 1040px) {
+  .ofr-pains, .ofr-fixes { grid-template-columns: repeat(3, 1fr); }
+}

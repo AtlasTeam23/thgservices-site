@@ -41,7 +41,7 @@ const route = async (request: Request, env: Env, ctx: ExecutionContext, deps: Ap
 
     case '/lead':
       if (request.method !== 'POST') return methodNotAllowed('POST, OPTIONS');
-      return handleLead(request, env, deps.lead);
+      return handleLead(request, env, ctx, deps.lead);
 
     case '/stt':
       if (request.method !== 'POST') return methodNotAllowed('POST, OPTIONS');
