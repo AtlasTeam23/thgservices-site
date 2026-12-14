@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 
@@ -10,7 +10,7 @@ vi.mock('../../components/concierge/turnstile', () => ({ getToken: () => Promise
 import WebsiteChecker from '../WebsiteChecker';
 import { ThemeProvider } from '../../lib/theme';
 import { onConciergeOpen } from '../../components/concierge/events';
-import { FAILURE, READ_LIMITED_BANNER, RATE_LIMITED, DAILY_CAP } from '../../lib/checker/copy';
+import { CHECKER_CONSENT_TEXT, FAILURE, READ_LIMITED_BANNER, RATE_LIMITED, DAILY_CAP } from '../../lib/checker/copy';
 import { INDUSTRIES } from '../../lib/checker/config';
 import { bodiesFor, competitorEntry, json, makeFetch, reportBody, scanBody, scanId } from './checkerFixtures';
 
@@ -285,16 +285,22 @@ describe('WebsiteChecker page', () => {
       expect(bodiesFor(fetchMock, '/checker/unlock')).toHaveLength(0);
     });
 
-    it('shows the consent box only once a phone number is typed, unchecked', async () => {
+    it('has no consent checkbox and puts the consent text directly above the button', async () => {
       installFetch(gatedHandlers());
       const user = userEvent.setup();
       renderPage();
       await startScan(user);
       await screen.findByLabelText('Phone');
-      expect(screen.queryByLabelText('OK to call or text me about my results')).not.toBeInTheDocument();
       await user.type(screen.getByLabelText('Phone'), '5');
-      const box = screen.getByLabelText('OK to call or text me about my results');
-      expect(box).not.toBeChecked();
+      expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+      expect(screen.queryByLabelText('OK to call or text me about my results')).not.toBeInTheDocument();
+      expect(CHECKER_CONSENT_TEXT).toBe(
+        'By tapping Show my breakdown you agree that THG AI Services may call you, including with an automated AI assistant, and text or email you about your website results. You can opt out at any time.',
+      );
+      const consent = screen.getByText(new RegExp(CHECKER_CONSENT_TEXT.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+      const button = screen.getByRole('button', { name: 'Show my breakdown' });
+      expect(consent.nextElementSibling).toBe(button);
+      expect(button).toHaveAccessibleDescription(CHECKER_CONSENT_TEXT + ' Privacy policy.');
       expect(screen.getByRole('link', { name: 'Privacy policy' })).toHaveAttribute('href', '/privacy.html#website-checker');
     });
 
@@ -311,7 +317,6 @@ describe('WebsiteChecker page', () => {
       await user.click(screen.getByRole('button', { name: 'Compare' }));
       await screen.findByTestId('competitor-grades');
       await fillGated(user);
-      await user.click(screen.getByLabelText('OK to call or text me about my results'));
       await user.click(screen.getByRole('button', { name: 'Show my breakdown' }));
 
       expect(await screen.findByTestId('breakdown')).toBeInTheDocument();
@@ -326,6 +331,7 @@ describe('WebsiteChecker page', () => {
           email: 'jane@owner.example',
           phone: '(555) 123-4567',
           okToCall: true,
+          consentText: CHECKER_CONSENT_TEXT,
           company_website: '',
         },
       ]);
@@ -707,7 +713,7 @@ describe('WebsiteChecker page', () => {
       expect(await screen.findByText('1 to fix, 2 to improve, 3 passing.')).toBeInTheDocument();
     });
 
-    it('clears the consent when the phone number is cleared', async () => {
+    it('sends okToCall: true on every gated unlock, since the submit is the acceptance', async () => {
       installFetch({
         '/checker/scan': () => json(200, scanBody('example.com')),
         '/checker/unlock': () => unlockOk(),
@@ -716,14 +722,10 @@ describe('WebsiteChecker page', () => {
       renderPage();
       await startScan(user);
       await screen.findByLabelText('Name');
-      await user.type(screen.getByLabelText('Phone'), '5');
-      await user.click(screen.getByLabelText('OK to call or text me about my results'));
-      await user.clear(screen.getByLabelText('Phone'));
-      expect(screen.queryByLabelText('OK to call or text me about my results')).not.toBeInTheDocument();
       await fillGated(user);
       await user.click(screen.getByRole('button', { name: 'Show my breakdown' }));
       await screen.findByTestId('breakdown');
-      expect(bodiesFor(fetchMock, '/checker/unlock')[0].okToCall).toBe(false);
+      expect(bodiesFor(fetchMock, '/checker/unlock')[0].okToCall).toBe(true);
     });
 
     it('focuses the first invalid field on a failed submit', async () => {
@@ -751,11 +753,41 @@ describe('WebsiteChecker page', () => {
 
     it('keeps the hidden field out of reach: off-screen class, no tab stop, no autofill, hidden from readers', () => {
       renderPage();
-      const trap = document.querySelector('input[name="company_website"]') as HTMLInputElement;
+      const trap = document.querySelector('.ck-trap input') as HTMLInputElement;
       expect(trap.getAttribute('autocomplete')).toBe('off');
       expect(trap.getAttribute('tabindex')).toBe('-1');
       expect(trap.getAttribute('aria-hidden')).toBe('true');
       expect(trap.closest('.ck-trap')).not.toBeNull();
+    });
+
+    it('gives the hidden field no name or label that a browser would autofill', () => {
+      renderPage();
+      const trap = document.querySelector('.ck-trap input') as HTMLInputElement;
+      const label = trap.closest('label')?.textContent ?? '';
+      // Words browsers match when they fill a saved contact or address into a form.
+      const autofillWords = /company|business|organi[sz]ation|name|e-?mail|phone|tel|mobile|address|street|city|state|zip|postal|country|web|url|site/i;
+      expect(trap.name).toBe('ck_extra');
+      expect(trap.name).not.toMatch(autofillWords);
+      expect(trap.id).toBe('');
+      expect(trap.getAttribute('placeholder')).toBeNull();
+      expect(label).toBe('Leave this box empty');
+      expect(label).not.toMatch(autofillWords);
+      for (const attr of ['data-1p-ignore', 'data-lpignore', 'data-bwignore']) {
+        expect(trap.getAttribute(attr)).toBe('true');
+      }
+    });
+
+    it('sends a filled hidden field as company_website, the name the Worker reads', async () => {
+      installFetch({ '/checker/scan': () => json(200, { ok: false, host: 'example.com', reason: 'timeout' }) });
+      const user = userEvent.setup();
+      renderPage();
+      const trap = document.querySelector('.ck-trap input') as HTMLInputElement;
+      fireEvent.change(trap, { target: { value: 'Acme Plumbing' } });
+      await startScan(user);
+      await screen.findByRole('button', { name: 'Try another website' });
+      const [body] = bodiesFor(fetchMock, '/checker/scan') as Array<Record<string, unknown>>;
+      expect(body.company_website).toBe('Acme Plumbing');
+      expect(body).not.toHaveProperty('ck_extra');
     });
 
     describe('competitors', () => {

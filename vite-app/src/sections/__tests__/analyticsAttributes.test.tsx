@@ -238,7 +238,7 @@ describe('About', () => {
 });
 
 describe('the full CTA inventory', () => {
-  it('is exactly the agreed ids across the sections', () => {
+  it('is exactly the agreed ids across the sections (the checker link is live)', () => {
     const ids = new Set<string>();
     const sections = [
       <Hero key="hero" />,
@@ -265,6 +265,7 @@ describe('the full CTA inventory', () => {
         'about_contact',
         'concierge_try',
         'consulting_book',
+        'consulting_checker',
         'fixes_leadquik',
         'fixes_primary',
         'fixes_try',

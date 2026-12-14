@@ -155,6 +155,10 @@ export const FAQ_EYEBROW = 'Before you ask';
 export const FAQ_HEADING = 'Straight answers.';
 export const FAQS: readonly Faq[] = [
   {
+    q: 'What does it cost, and how long does it take?',
+    a: 'Every job is different, so there is no price list and no set timeline. Both depend on how your leads come in today and which fixes you need. Tell us where it hurts and we’ll walk through it with you.',
+  },
+  {
     q: 'What happens when the AI can’t answer something?',
     a: 'It takes the customer’s name, number and what they need, and sets up a callback so your team follows up. AI handles the first touch. A person is the backup.',
   },

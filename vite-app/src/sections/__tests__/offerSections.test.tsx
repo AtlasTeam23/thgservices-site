@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 
+import Hero from '../Hero';
 import PainPoints from '../PainPoints';
 import Fixes from '../Fixes';
 import HowItWorks from '../HowItWorks';
@@ -49,6 +50,15 @@ describe('pain-point sections', () => {
       expect(summary.closest('details')).toHaveTextContent(faq.a);
     }
   });
+
+  it('asks about cost and timing first, without naming a price', () => {
+    render(<Faq />);
+    const section = screen.getByRole('region', { name: /straight answers/i });
+    const question = within(section).getByText('What does it cost, and how long does it take?');
+    expect(question.tagName).toBe('SUMMARY');
+    expect(FAQS[0].q).toBe('What does it cost, and how long does it take?');
+    expect(question.closest('details')).not.toHaveTextContent(/\$\d/);
+  });
 });
 
 /**
@@ -69,35 +79,40 @@ describe('the main button', () => {
     vi.resetModules();
   });
 
-  it('scrolls to the contact form while the checker is hidden', () => {
+  it('is an ordinary link to the checker now that the checker is public', () => {
     const { container } = render(<PainPoints />);
     const cta = container.querySelector<HTMLAnchorElement>('[data-cta-id="why_primary"]')!;
+    expect(cta).toHaveAttribute('href', '/website-checker/');
+    expect(cta).toHaveTextContent('Get my free website check');
+    expect(clickAndReadCancelled(cta)).toBe(false);
+    const hero = render(<Hero />);
+    const heroCta = hero.container.querySelector<HTMLAnchorElement>('[data-cta-id="hero_primary"]')!;
+    expect(heroCta).toHaveAttribute('href', '/website-checker/');
+    expect(heroCta).toHaveTextContent('Get my free website check');
+    expect(clickAndReadCancelled(heroCta)).toBe(false);
+  });
+
+  it('scrolls to the contact form while the checker is hidden', async () => {
+    vi.resetModules();
+    vi.doMock('../../lib/checker/config', async (importOriginal) => ({
+      ...(await importOriginal<typeof import('../../lib/checker/config')>()),
+      CHECKER_LINKS_LIVE: false,
+    }));
+    const { default: HiddenPainPoints } = await import('../PainPoints');
+    const { default: HiddenHero } = await import('../Hero');
+
+    const pains = render(<HiddenPainPoints />);
+    const cta = pains.container.querySelector<HTMLAnchorElement>('[data-cta-id="why_primary"]')!;
     expect(cta).toHaveAttribute('href', '#contact');
     expect(cta).toHaveTextContent('Fix my missed leads');
     // The section scrolls there itself, so the browser's own jump is cancelled.
     expect(clickAndReadCancelled(cta)).toBe(true);
-  });
-
-  it('is an ordinary link to the checker once the checker is public', async () => {
-    vi.resetModules();
-    vi.doMock('../../lib/checker/config', async (importOriginal) => ({
-      ...(await importOriginal<typeof import('../../lib/checker/config')>()),
-      CHECKER_LINKS_LIVE: true,
-    }));
-    const { default: LivePainPoints } = await import('../PainPoints');
-    const { default: LiveHero } = await import('../Hero');
-
-    const pains = render(<LivePainPoints />);
-    const cta = pains.container.querySelector<HTMLAnchorElement>('[data-cta-id="why_primary"]')!;
-    expect(cta).toHaveAttribute('href', '/website-checker/');
-    expect(cta).toHaveTextContent('Get my free website check');
-    expect(clickAndReadCancelled(cta)).toBe(false);
     pains.unmount();
 
-    const hero = render(<LiveHero />);
+    const hero = render(<HiddenHero />);
     const heroCta = hero.container.querySelector<HTMLAnchorElement>('[data-cta-id="hero_primary"]')!;
-    expect(heroCta).toHaveAttribute('href', '/website-checker/');
-    expect(clickAndReadCancelled(heroCta)).toBe(false);
+    expect(heroCta).toHaveAttribute('href', '#contact');
+    expect(heroCta).toHaveTextContent('Fix my missed leads');
   });
 });
 
