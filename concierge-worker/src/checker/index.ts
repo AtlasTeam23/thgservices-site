@@ -117,7 +117,7 @@ const handleScan = async (request: Request, env: Env, ctx: ExecutionContext): Pr
     const day = await viaLimiter(
       hitLimiter(env, await checkerScanDayIpName(ip, env.RATE_SALT), untilMidnightRule(CHECKER_SCAN_DAY_LIMIT)),
     );
-    if (!day.allowed) return rateLimited(day.resetAt);
+    if (!day.allowed) return dailyLimited(day.resetAt);
 
     if (!(await passesTurnstile(request, env, scan.turnstileToken))) return verificationFailed();
 

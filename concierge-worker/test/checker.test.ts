@@ -18,6 +18,7 @@ import {
   globalCheckerEmailName,
   globalCheckerReportName,
   globalCheckerTrapName,
+  secondsToEtMidnight,
   untilMidnightRule,
 } from '../src/limits';
 import { call, captureLogs, fixedCount, randomIp, randomUuid, testEnv } from './helpers';
@@ -189,6 +190,14 @@ const checkerEnv = (extra: Record<string, unknown> = {}) =>
     LLM_API_KEY: 'placeholder-not-a-real-key',
     ...extra,
   });
+
+/** A Retry-After of the time left until Eastern midnight: at most 1 above, at most 15 below (the test takes some seconds). */
+const expectRetryAfterToMidnight = (res: Response): void => {
+  const left = secondsToEtMidnight();
+  const sent = Number(res.headers.get('Retry-After'));
+  expect(sent).toBeLessThanOrEqual(left + 1);
+  expect(sent).toBeGreaterThanOrEqual(left - 15);
+};
 
 const scan = (body: Record<string, unknown> = {}, options: Parameters<typeof call>[1] = {}) =>
   call('/checker/scan', { body: { url: 'client-site.example', profile: 'trade', ...body }, env: checkerEnv(), app: appWith(), ...options });
@@ -507,7 +516,7 @@ describe('limits', () => {
     expect((await scan({}, { ip: randomIp() })).status).toBe(200); // another address is untouched
   });
 
-  it('allows 30 scans per Eastern day per address', async () => {
+  it('allows 30 scans per Eastern day per address, then answers 429 daily_cap with Retry-After to midnight', async () => {
     const net = stubNetwork();
     const ip = randomIp();
     const env = checkerEnv();
@@ -515,6 +524,8 @@ describe('limits', () => {
     for (let i = 0; i < CHECKER_SCAN_DAY_LIMIT; i += 1) await hitLimiter(env, name, untilMidnightRule(CHECKER_SCAN_DAY_LIMIT));
     const res = await scan({}, { ip, env });
     expect(res.status).toBe(429);
+    expect(await res.json()).toEqual({ ok: false, error: 'daily_cap' });
+    expectRetryAfterToMidnight(res);
     expect(net.grader()).toHaveLength(0);
   });
 
@@ -555,7 +566,7 @@ describe('limits', () => {
     const res = await call(`/checker/report?r=${TOKEN}`, { ip, env, app: appWith() });
     expect(res.status).toBe(429);
     expect(await res.json()).toEqual({ ok: false, error: 'daily_cap' });
-    expect(Number(res.headers.get('Retry-After'))).toBeGreaterThan(0);
+    expectRetryAfterToMidnight(res);
     expect(net.grader()).toHaveLength(0);
     expect(await fixedCount(env, globalCheckerReportName())).toBe(0); // a refused read leaves the site counter alone
     expect((await call(`/checker/report?r=${TOKEN}`, { ip: randomIp(), env, app: appWith() })).status).toBe(200); // another address is untouched
@@ -1511,6 +1522,33 @@ describe('email budget', () => {
     expect(events).toContain('checker_lead_fallback_sent');
     expect(events).not.toContain('checker_lead_fallback_failed');
     expect(logs.some((l) => l.includes('"reason":"unexpected"'))).toBe(false); // nothing rejected
+  });
+
+  it('keeps a visitor allowance that was already used before this request when the report email fails to send', async () => {
+    stubNetwork({ resend: 500 });
+    const env = checkerEnv();
+    const scanId = randomUuid();
+    const email = 'used@example.com';
+    const name = await checkerUnlockEmailName(scanId, email, env.RATE_SALT);
+    await hitLimiter(env, name, untilMidnightRule(1));
+    expect(await fixedCount(env, name)).toBe(1);
+    const body = (await (await unlock(gatedBody({ scanId, email }), { env })).json()) as Record<string, any>;
+    expect(body).toMatchObject({ ok: true, emailed: true });
+    expect(await fixedCount(env, globalCheckerEmailName())).toBe(0); // the site-wide slot was given back
+    expect(await fixedCount(env, name)).toBe(1);
+  });
+
+  it('keeps a visitor allowance that was already used before this request when the budget holds the email back', async () => {
+    stubNetwork();
+    const env = checkerEnv({ CHECKER_DAILY_EMAILS: '1' });
+    await hitLimiter(env, globalCheckerEmailName(), checkerEmailDailyRule(1));
+    const scanId = randomUuid();
+    const email = 'used-capped@example.com';
+    const name = await checkerUnlockEmailName(scanId, email, env.RATE_SALT);
+    await hitLimiter(env, name, untilMidnightRule(1));
+    const body = (await (await unlock(gatedBody({ scanId, email }), { env })).json()) as Record<string, any>;
+    expect(body).toMatchObject({ ok: true, emailed: false, email_skipped: 'daily_cap' });
+    expect(await fixedCount(env, name)).toBe(1);
   });
 
   it('keeps logs to counters only with the new events in play', async () => {
