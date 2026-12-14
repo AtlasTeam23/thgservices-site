@@ -158,6 +158,35 @@ describe('checker api', () => {
     }
   });
 
+  describe('unlock email_skipped', () => {
+    const unlockWith = async (extra: Record<string, unknown>) => {
+      fetchMock.mockResolvedValue(
+        json(200, { ok: true, report_token: 'tok', report: { host: 'a.com' }, emailed: false, ...extra })
+      );
+      const out = await unlockReport({ scanId: 's1', profile: 'trade', industry: 'x' });
+      if (out.kind !== 'ok') throw new Error('expected ok');
+      return out;
+    };
+
+    it('maps daily_cap and unavailable', async () => {
+      expect((await unlockWith({ email_skipped: 'daily_cap' })).emailSkipped).toBe('daily_cap');
+      expect((await unlockWith({ email_skipped: 'unavailable' })).emailSkipped).toBe('unavailable');
+    });
+
+    it('gives null for a missing key, an unknown string or a non-string', async () => {
+      expect((await unlockWith({})).emailSkipped).toBeNull();
+      expect((await unlockWith({ email_skipped: 'something_new' })).emailSkipped).toBeNull();
+      expect((await unlockWith({ email_skipped: 5 })).emailSkipped).toBeNull();
+      expect((await unlockWith({ email_skipped: null })).emailSkipped).toBeNull();
+    });
+
+    it('gives null when the email was sent, whatever the body says', async () => {
+      const out = await unlockWith({ emailed: true, email_skipped: 'daily_cap' });
+      expect(out.emailed).toBe(true);
+      expect(out.emailSkipped).toBeNull();
+    });
+  });
+
   it('fetches a report by token with GET and no referrer, and maps 404', async () => {
     fetchMock.mockResolvedValue(json(404, { ok: false, reason: 'not_found' }));
     expect(await fetchReport('abc def')).toEqual({ kind: 'not_found' });
@@ -165,6 +194,11 @@ describe('checker api', () => {
     expect(url).toBe('https://worker.test/checker/report?r=abc%20def');
     expect(init.method).toBe('GET');
     expect(init.referrerPolicy).toBe('no-referrer');
+  });
+
+  it('a saved-report load answered 429 daily_cap is daily_cap, not rate_limited', async () => {
+    fetchMock.mockResolvedValueOnce(json(429, { ok: false, error: 'daily_cap' }));
+    expect(await fetchReport('abcdefghijklmnop1234')).toEqual({ kind: 'daily_cap' });
   });
 
   it('answers not_ready without a request when no Worker URL is configured', async () => {

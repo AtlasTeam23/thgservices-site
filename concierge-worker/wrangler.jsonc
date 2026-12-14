@@ -69,7 +69,14 @@
     "CHECKER_DAILY_SCANS": "1000",
     // Action plans (one model call each) per Eastern-time day, all visitors. A plan is written only when this
     // and DAILY_LLM_CAP both have room.
-    "CHECKER_DAILY_PLANS": "300"
+    "CHECKER_DAILY_PLANS": "300",
+    // Checker emails per Eastern-time day, all visitors. They share one Resend account with the chat callback form,
+    // and Resend's free plan sends 100 emails a day, so half is left for chat leads. Over it the report is still shown on
+    // the page and the visitor is told to copy the link; lead-fallback emails count but are never held back.
+    "CHECKER_DAILY_EMAILS": "50",
+    // Saved-report reads per Eastern-time day, all visitors; each one is a call to the grader. Over it the link
+    // answers 503 capacity until Eastern midnight.
+    "CHECKER_DAILY_REPORTS": "5000"
   },
 
   // Workers AI: Whisper for POST /stt (off while VOICE_DAILY_STT_SECONDS is 0) and, only when VOICE_TTS is "aura", Aura-1 for POST /tts.

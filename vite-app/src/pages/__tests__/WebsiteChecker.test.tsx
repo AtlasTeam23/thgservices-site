@@ -10,7 +10,7 @@ vi.mock('../../components/concierge/turnstile', () => ({ getToken: () => Promise
 import WebsiteChecker from '../WebsiteChecker';
 import { ThemeProvider } from '../../lib/theme';
 import { onConciergeOpen } from '../../components/concierge/events';
-import { CHECKER_CONSENT_TEXT, FAILURE, READ_LIMITED_BANNER, RATE_LIMITED, DAILY_CAP } from '../../lib/checker/copy';
+import { CHECKER_CONSENT_TEXT, FAILURE, READ_LIMITED_BANNER, RATE_LIMITED, DAILY_CAP, EMAIL_PAUSED, EMAIL_NOT_SENT, ALREADY_SENT, REPORT_DAILY_CAP } from '../../lib/checker/copy';
 import { INDUSTRIES } from '../../lib/checker/config';
 import { bodiesFor, competitorEntry, json, makeFetch, reportBody, scanBody, scanId } from './checkerFixtures';
 
@@ -373,6 +373,42 @@ describe('WebsiteChecker page', () => {
       expect(screen.getByText(/couldn't email a copy just now/)).toBeInTheDocument();
     });
 
+    describe('when the report email is not sent', () => {
+      const openGated = async (extra: Record<string, unknown>) => {
+        installFetch({
+          '/checker/scan': () => json(200, scanBody('example.com')),
+          '/checker/unlock': () =>
+            json(200, { ok: true, report_token: TOKEN, report: reportBody('example.com'), emailed: false, ...extra }),
+        });
+        const user = userEvent.setup();
+        renderPage();
+        await startScan(user);
+        await screen.findByLabelText('Name');
+        await fillGated(user);
+        await user.click(screen.getByRole('button', { name: 'Show my breakdown' }));
+        await screen.findByTestId('breakdown');
+      };
+
+      it('shows the paused-emails sentence when the daily cap is reached', async () => {
+        await openGated({ email_skipped: 'daily_cap' });
+        expect(screen.getByText(EMAIL_PAUSED)).toBeInTheDocument();
+        expect(screen.queryByText(EMAIL_NOT_SENT)).not.toBeInTheDocument();
+        expect(screen.queryByText(/We emailed a copy/)).not.toBeInTheDocument();
+      });
+
+      it('still says the email could not be sent when the old Worker sends no reason', async () => {
+        await openGated({});
+        expect(screen.getByText(EMAIL_NOT_SENT)).toBeInTheDocument();
+        expect(screen.queryByText(EMAIL_PAUSED)).not.toBeInTheDocument();
+      });
+
+      it('says the email could not be sent when the budget could not be checked', async () => {
+        await openGated({ email_skipped: 'unavailable' });
+        expect(screen.getByText(EMAIL_NOT_SENT)).toBeInTheDocument();
+        expect(screen.queryByText(EMAIL_PAUSED)).not.toBeInTheDocument();
+      });
+    });
+
     it('skips the form when the visitor is not gated, and offers an optional email copy afterwards', async () => {
       installFetch({
         '/checker/scan': () => json(200, scanBody('example.com', { gated: false })),
@@ -589,6 +625,13 @@ describe('WebsiteChecker page', () => {
       view.unmount();
       expect(meta('robots')).toBeNull();
       expect(meta('referrer')).toBeNull();
+    });
+
+    it('says so when the daily cap on opening reports is reached', async () => {
+      installFetch({ '/checker/report': () => json(503, { ok: false, error: 'capacity' }) });
+      renderPage(`/website-checker?r=${TOKEN}`);
+      expect(await screen.findByText(REPORT_DAILY_CAP)).toBeInTheDocument();
+      expect(screen.queryByText(DAILY_CAP)).not.toBeInTheDocument();
     });
 
     it('adds no robots or referrer tag on the plain page', () => {
@@ -873,6 +916,38 @@ describe('WebsiteChecker page', () => {
         await user.click(screen.getByRole('button', { name: 'Send' }));
         expect(await screen.findByText('We already sent a copy to that address today.')).toBeInTheDocument();
         expect(screen.queryByText(/We emailed a copy/)).not.toBeInTheDocument();
+      });
+
+      describe('"Email me a copy" when no email goes out', () => {
+        const sendCopy = async (extra: Record<string, unknown>) => {
+          const user = await open({
+            '/checker/unlock': (() => {
+              let n = 0;
+              return () => unlockOk(n++ === 0 ? {} : { emailed: false, ...extra });
+            })(),
+          });
+          await user.type(screen.getByLabelText('Email me a copy'), 'me@owner.example');
+          await user.click(screen.getByRole('button', { name: 'Send' }));
+        };
+
+        it('says the daily limit was reached, as a status, not "already sent"', async () => {
+          await sendCopy({ email_skipped: 'daily_cap' });
+          const note = await screen.findByText(EMAIL_PAUSED);
+          expect(note).toHaveAttribute('role', 'status');
+          expect(screen.queryByText(ALREADY_SENT)).not.toBeInTheDocument();
+        });
+
+        it('says the email could not be sent when the budget could not be checked', async () => {
+          await sendCopy({ email_skipped: 'unavailable' });
+          expect(await screen.findByText(EMAIL_NOT_SENT)).toBeInTheDocument();
+          expect(screen.queryByText(ALREADY_SENT)).not.toBeInTheDocument();
+        });
+
+        it('still says already sent when there is no reason', async () => {
+          await sendCopy({});
+          expect(await screen.findByText(ALREADY_SENT)).toBeInTheDocument();
+          expect(screen.queryByText(EMAIL_PAUSED)).not.toBeInTheDocument();
+        });
       });
 
       it('shows the link to select when both copy methods fail', async () => {

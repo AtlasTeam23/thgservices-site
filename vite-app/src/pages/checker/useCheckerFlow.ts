@@ -76,6 +76,7 @@ export function useCheckerFlow(token: string | null, clearToken: () => void) {
   const [reportToken, setReportToken] = useState<string | null>(token);
   const [emailedTo, setEmailedTo] = useState<string | null>(null);
   const [emailFailed, setEmailFailed] = useState(false);
+  const [emailPaused, setEmailPaused] = useState(false);
   const [serverFields, setServerFields] = useState<UnlockFields | null>(null);
   const [unlockError, setUnlockError] = useState<string | null>(null);
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
@@ -100,7 +101,7 @@ export function useCheckerFlow(token: string | null, clearToken: () => void) {
       } else if (out.kind === 'not_found') {
         setView('reportMissing');
       } else {
-        setFailure({ text: failureMessage(out) });
+        setFailure({ text: out.kind === 'daily_cap' ? copy.REPORT_DAILY_CAP : failureMessage(out) });
         setView('failed');
       }
     });
@@ -141,6 +142,7 @@ export function useCheckerFlow(token: string | null, clearToken: () => void) {
         setReport(null);
         setEmailedTo(null);
         setEmailFailed(false);
+        setEmailPaused(false);
         setServerFields(null);
         setUnlockError(null);
         setReportToken(null);
@@ -272,7 +274,11 @@ export function useCheckerFlow(token: string | null, clearToken: () => void) {
         setReport(out.report);
         setReportToken(out.reportToken);
         setEmailedTo(form && out.emailed ? form.email : null);
-        setEmailFailed(Boolean(form) && !out.emailed);
+        // Named so that no Tailwind utility is generated from it (the scanner reads source text, and
+        // a negated "paused" is one of its classes).
+        const overCap = Boolean(form) && !out.emailed && out.emailSkipped === 'daily_cap';
+        setEmailPaused(overCap);
+        setEmailFailed(Boolean(form) && !out.emailed && !overCap);
         setView('breakdown');
         trackEvent('checker_unlock_done');
       } else if (out.kind === 'fields') {
@@ -286,7 +292,7 @@ export function useCheckerFlow(token: string | null, clearToken: () => void) {
 
   /** The optional "email me a copy" on the ungated path. Creates no lead. */
   const emailCopy = useCallback(
-    async (email: string): Promise<'sent' | 'already' | 'failed'> => {
+    async (email: string): Promise<'sent' | 'already' | 'paused' | 'failed'> => {
       if (!scan || !values.industry) return 'failed';
       const out = await unlockReport(
         { scanId: scan.scan_id, profile: values.industry, industry: industryLabel(values.industry), email },
@@ -297,6 +303,8 @@ export function useCheckerFlow(token: string | null, clearToken: () => void) {
         setEmailedTo(email);
         return 'sent';
       }
+      if (out.emailSkipped === 'daily_cap') return 'paused';
+      if (out.emailSkipped === 'unavailable') return 'failed';
       return 'already';
     },
     [scan, values.industry]
@@ -338,7 +346,7 @@ export function useCheckerFlow(token: string | null, clearToken: () => void) {
   }, [reportToken]);
 
   return {
-    view, values, startError, failure, scan, busy, recheckMessage, rows, report, emailedTo, emailFailed,
+    view, values, startError, failure, scan, busy, recheckMessage, rows, report, emailedTo, emailFailed, emailPaused,
     serverFields, unlockError, copyState, reportToken,
     submitStart, recheck, backToStart, checkAnother, setRowInput, addRow, removeRow, compare,
     unlock, emailCopy, help, copyLink,

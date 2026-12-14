@@ -62,6 +62,23 @@ export const CHECKER_EMAIL_HOURLY: LimitRule = { limit: 3, windowSeconds: 60 * 6
 export const checkerPlanDailyRule = fixedDayRule;
 /** Scans per Eastern-time day across all visitors (the CHECKER_DAILY_SCANS var). */
 export const checkerDailyRule = fixedDayRule;
+/** Checker emails per Eastern-time day across all visitors (the CHECKER_DAILY_EMAILS var). */
+export const checkerEmailDailyRule = fixedDayRule;
+/** Saved-report reads per Eastern-time day across all visitors (the CHECKER_DAILY_REPORTS var). */
+export const checkerReportDailyRule = fixedDayRule;
+/** Saved-report reads per address per Eastern day: well above a real visitor's (a few), well below what would drain the site cap. */
+export const CHECKER_REPORT_DAY_LIMIT = 300;
+/**
+ * Counts bot-trap hits per Eastern day, on both checker routes together. The limit is never reached, so
+ * the counter only counts and never refuses (a trap hit always gets the same fake answer).
+ */
+export const CHECKER_TRAP_RULE: LimitRule = { limit: Number.MAX_SAFE_INTEGER, windowSeconds: DAY_SECONDS, mode: 'fixed' };
+/**
+ * Each of a day's first 100 trap hits is logged, after that only every 100th, so a flood of bot
+ * requests cannot fill the logs.
+ */
+export const CHECKER_TRAP_LOG_FIRST = 100;
+export const CHECKER_TRAP_LOG_EVERY = 100;
 
 /**
  * Messages after which Turnstile is required: the 11th message, counting either the session's
@@ -105,6 +122,10 @@ export const checkerSignupIpName = async (ip: string, salt: string): Promise<str
 
 export const checkerReportIpName = async (ip: string, salt: string): Promise<string> =>
   `ip:checker-report:${await sha256Hex(ipBucketKey(ip) + salt)}`;
+
+/** Saved-report reads by one address today; the rule for it is untilMidnightRule(CHECKER_REPORT_DAY_LIMIT). */
+export const checkerReportDayIpName = async (ip: string, salt: string): Promise<string> =>
+  `ip:checker-report-day:${await sha256Hex(ipBucketKey(ip) + salt)}`;
 
 /** The lowercased address is hashed with the salt, so no address is stored or visible in a DO listing. */
 export const checkerEmailName = async (email: string, salt: string): Promise<string> =>
@@ -169,6 +190,12 @@ export const globalLeadName = (now: Date = new Date()): string => `global:lead:$
 export const globalCheckerScanName = (now: Date = new Date()): string => `global:checker-scan:${etDay(now)}`;
 
 export const globalCheckerPlanName = (now: Date = new Date()): string => `global:checker-plan:${etDay(now)}`;
+
+export const globalCheckerEmailName = (now: Date = new Date()): string => `global:checker-email:${etDay(now)}`;
+
+export const globalCheckerReportName = (now: Date = new Date()): string => `global:checker-report:${etDay(now)}`;
+
+export const globalCheckerTrapName = (now: Date = new Date()): string => `global:checker-trap:${etDay(now)}`;
 
 export const globalVoiceName = (now: Date = new Date()): string => `global:voice:${etDay(now)}`;
 

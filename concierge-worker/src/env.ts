@@ -44,6 +44,10 @@ export interface Env {
   CHECKER_DAILY_SCANS?: string;
   /** Free website checker: action plans written per Eastern-time day across all visitors (default 300). */
   CHECKER_DAILY_PLANS?: string;
+  /** Free website checker: emails sent per Eastern-time day across all visitors (default 50). */
+  CHECKER_DAILY_EMAILS?: string;
+  /** Free website checker: saved-report reads that reach the grader per Eastern-time day across all visitors (default 5000). */
+  CHECKER_DAILY_REPORTS?: string;
 
   // Durable Object binding
   LIMITER: DurableObjectNamespace<Limiter>;
@@ -144,6 +148,16 @@ export const checkerDailyScans = (env: Env): number => wholeNumber(env.CHECKER_D
 
 /** Website checker action plans per Eastern-time day, all visitors (default 300). 0 switches plans off. */
 export const checkerDailyPlans = (env: Env): number => wholeNumber(env.CHECKER_DAILY_PLANS, 300);
+
+/**
+ * Website checker emails per Eastern-time day, all visitors (default 50, half of Resend's free 100 a day, leaving the
+ * rest for chat leads): report emails to visitors, plus lead-fallback emails, which are counted but never refused.
+ * 0 switches report emails off.
+ */
+export const checkerDailyEmails = (env: Env): number => wholeNumber(env.CHECKER_DAILY_EMAILS, 50);
+
+/** Website checker saved-report reads that reach the grader per Eastern-time day, all visitors (default 5000). 0 refuses every read. */
+export const checkerDailyReports = (env: Env): number => wholeNumber(env.CHECKER_DAILY_REPORTS, 5000);
 
 // --- voice ------------------------------------------------------------------------
 
