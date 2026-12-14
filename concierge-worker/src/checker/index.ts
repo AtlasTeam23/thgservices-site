@@ -58,6 +58,10 @@ export interface CheckerDeps {
 const rateLimited = (resetAt: number): Response =>
   json({ ok: false, error: 'rate_limited' }, 429, { 'Retry-After': retryAfterSeconds(resetAt) });
 
+/** For a per-visitor limit that lasts until the day ends: the page says "tomorrow", not "a few minutes". */
+const dailyLimited = (resetAt: number): Response =>
+  json({ ok: false, error: 'daily_cap' }, 429, { 'Retry-After': retryAfterSeconds(resetAt) });
+
 /** The limiter is down: without it there are no limits, so the route stops taking requests. */
 const unavailable = (): Response => json({ ok: false, error: 'unavailable' }, 503);
 
@@ -199,10 +203,14 @@ const skippedEmail = (reason: 'cap' | 'limiter'): 'daily_cap' | 'unavailable' =>
   return reason === 'cap' ? 'daily_cap' : 'unavailable';
 };
 
-/** Sends a report email that holds a slot. A send that fails is logged and gives the slot back, so it does not use up the day's budget. */
+/**
+ * Sends a report email that holds a slot. A send that fails is logged and gives back both the slot (so it does not
+ * use up the day's budget) and the visitor's once-a-day allowance (so the visitor can ask again the same day).
+ */
 const sendReportEmail = async (
   env: Env,
   slot: Allowance,
+  allowance: Allowance | null,
   build: () => LeadEmail,
   options: SendOptions | undefined,
 ): Promise<boolean> => {
@@ -211,6 +219,7 @@ const sendReportEmail = async (
   if (sent) return true;
   console.error(JSON.stringify({ event: 'checker_email_failed' }));
   await refundSlot(env, slot);
+  if (allowance !== null) await refundSlot(env, allowance);
   return false;
 };
 
@@ -272,7 +281,7 @@ const handleUnlock = async (request: Request, env: Env, ctx: ExecutionContext, d
       const skipped = slot !== null && !slot.ok ? skippedEmail(slot.reason) : undefined;
       console.log(JSON.stringify({ event: 'checker_unlock_repeat', emailed: sendCopy }));
       if (slot !== null && slot.ok) {
-        ctx.waitUntil(sendReportEmail(env, slot, () => buildReportEmail(visitor.email!, report, token, saved), deps?.email));
+        ctx.waitUntil(sendReportEmail(env, slot, allowance, () => buildReportEmail(visitor.email!, report, token, saved), deps?.email));
       }
       return json({ ok: true, report_token: token, report, plan: saved, emailed: sendCopy, ...(skipped ? { email_skipped: skipped } : {}) });
     }
@@ -332,7 +341,7 @@ const handleUnlock = async (request: Request, env: Env, ctx: ExecutionContext, d
 
     const email = async (): Promise<boolean> => {
       if (visitor.email === undefined || slot === null || !slot.ok) return false;
-      return sendReportEmail(env, slot, () => buildReportEmail(visitor.email!, report, token, plan), deps?.email);
+      return sendReportEmail(env, slot, allowance, () => buildReportEmail(visitor.email!, report, token, plan), deps?.email);
     };
 
     ctx.waitUntil(
@@ -362,7 +371,7 @@ const handleReport = async (request: Request, env: Env): Promise<Response> => {
     const day = await viaLimiter(
       hitLimiter(env, await checkerReportDayIpName(ip, env.RATE_SALT), untilMidnightRule(CHECKER_REPORT_DAY_LIMIT)),
     );
-    if (!day.allowed) return rateLimited(day.resetAt);
+    if (!day.allowed) return dailyLimited(day.resetAt);
     // Like the scan route, the site-wide cap moves only for a read that is about to reach the grader.
     const cap = checkerDailyReports(env);
     const site: HitResult | null = cap === 0 ? null : await viaLimiter(hitLimiter(env, globalCheckerReportName(), checkerReportDailyRule(cap)));

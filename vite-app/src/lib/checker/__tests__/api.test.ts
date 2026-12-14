@@ -196,6 +196,11 @@ describe('checker api', () => {
     expect(init.referrerPolicy).toBe('no-referrer');
   });
 
+  it('a saved-report load answered 429 daily_cap is daily_cap, not rate_limited', async () => {
+    fetchMock.mockResolvedValueOnce(json(429, { ok: false, error: 'daily_cap' }));
+    expect(await fetchReport('abcdefghijklmnop1234')).toEqual({ kind: 'daily_cap' });
+  });
+
   it('answers not_ready without a request when no Worker URL is configured', async () => {
     vi.stubEnv('VITE_CONCIERGE_API_URL', '');
     expect(await scanSite({ url: 'a.com', profile: 'trade' })).toEqual({ kind: 'not_ready' });
