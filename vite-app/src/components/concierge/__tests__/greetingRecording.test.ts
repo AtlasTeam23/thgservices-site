@@ -70,6 +70,6 @@ describe('the recorded greeting', () => {
     const html = readFileSync(join(PUBLIC, 'privacy.html'), 'utf8');
     const paragraph = html.split('\n').find((line) => line.includes('Spoken replies (optional)')) ?? '';
     expect(paragraph).not.toMatch(/microphone|transcri|speech to text|Workers AI|records only/i);
-    expect(html).toContain('Last updated: November 5, 2026');
+    expect(html).toContain('Last updated: December 13, 2026');
   });
 });

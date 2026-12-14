@@ -124,18 +124,31 @@ export default function StartForm({ initial, error, onSubmit }: Props) {
   );
 }
 
-/** A field people never see. Bots that fill every input fill this one too. */
+/** The name the hidden field has in the page. The request sends its value as `company_website` (see api.ts). */
+export const TRAP_FIELD_NAME = 'ck_extra';
+
+/**
+ * A field people never see. Bots that fill every input fill this one too.
+ *
+ * Its name and label are deliberately meaningless. Browsers and password managers fill off-screen fields,
+ * and a name or label such as "company" gets a real visitor's company typed in for them when they autofill
+ * their name, email and phone. The Worker would then treat that visitor as a bot and drop the lead.
+ */
 export function Honeypot({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   return (
     <div className="ck-trap" aria-hidden="true">
       <label>
-        Company website
+        Leave this box empty
         <input
           type="text"
-          name="company_website"
+          name={TRAP_FIELD_NAME}
           tabIndex={-1}
           aria-hidden="true"
           autoComplete="off"
+          data-1p-ignore="true"
+          data-lpignore="true"
+          data-bwignore="true"
+          data-form-type="other"
           value={value}
           onChange={(e) => onChange(e.target.value)}
         />

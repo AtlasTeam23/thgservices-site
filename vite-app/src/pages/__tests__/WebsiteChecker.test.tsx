@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 
@@ -753,11 +753,41 @@ describe('WebsiteChecker page', () => {
 
     it('keeps the hidden field out of reach: off-screen class, no tab stop, no autofill, hidden from readers', () => {
       renderPage();
-      const trap = document.querySelector('input[name="company_website"]') as HTMLInputElement;
+      const trap = document.querySelector('.ck-trap input') as HTMLInputElement;
       expect(trap.getAttribute('autocomplete')).toBe('off');
       expect(trap.getAttribute('tabindex')).toBe('-1');
       expect(trap.getAttribute('aria-hidden')).toBe('true');
       expect(trap.closest('.ck-trap')).not.toBeNull();
+    });
+
+    it('gives the hidden field no name or label that a browser would autofill', () => {
+      renderPage();
+      const trap = document.querySelector('.ck-trap input') as HTMLInputElement;
+      const label = trap.closest('label')?.textContent ?? '';
+      // Words browsers match when they fill a saved contact or address into a form.
+      const autofillWords = /company|business|organi[sz]ation|name|e-?mail|phone|tel|mobile|address|street|city|state|zip|postal|country|web|url|site/i;
+      expect(trap.name).toBe('ck_extra');
+      expect(trap.name).not.toMatch(autofillWords);
+      expect(trap.id).toBe('');
+      expect(trap.getAttribute('placeholder')).toBeNull();
+      expect(label).toBe('Leave this box empty');
+      expect(label).not.toMatch(autofillWords);
+      for (const attr of ['data-1p-ignore', 'data-lpignore', 'data-bwignore']) {
+        expect(trap.getAttribute(attr)).toBe('true');
+      }
+    });
+
+    it('sends a filled hidden field as company_website, the name the Worker reads', async () => {
+      installFetch({ '/checker/scan': () => json(200, { ok: false, host: 'example.com', reason: 'timeout' }) });
+      const user = userEvent.setup();
+      renderPage();
+      const trap = document.querySelector('.ck-trap input') as HTMLInputElement;
+      fireEvent.change(trap, { target: { value: 'Acme Plumbing' } });
+      await startScan(user);
+      await screen.findByRole('button', { name: 'Try another website' });
+      const [body] = bodiesFor(fetchMock, '/checker/scan') as Array<Record<string, unknown>>;
+      expect(body.company_website).toBe('Acme Plumbing');
+      expect(body).not.toHaveProperty('ck_extra');
     });
 
     describe('competitors', () => {
