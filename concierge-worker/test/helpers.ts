@@ -27,6 +27,8 @@ export const testEnv = (overrides: Partial<Record<keyof Env, unknown>> = {}): En
     CHECKER_REQUIRE_TURNSTILE: undefined,
     CHECKER_DAILY_SCANS: undefined,
     CHECKER_DAILY_PLANS: undefined,
+    CHECKER_DAILY_EMAILS: undefined,
+    CHECKER_DAILY_REPORTS: undefined,
     // The shipped config names a paid voice; the suite's baseline is no spoken replies, and the voice tests
     // switch a provider on per test (elevenEnv(), aura overrides), so the production voice id never
     // changes a result.

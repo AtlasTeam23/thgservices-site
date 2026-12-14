@@ -41,7 +41,13 @@ export type ScanOutcome =
   | Failure;
 
 export type UnlockOutcome =
-  | { kind: 'ok'; reportToken: string; report: Report; emailed: boolean }
+  | {
+      kind: 'ok';
+      reportToken: string;
+      report: Report;
+      emailed: boolean;
+      emailSkipped: 'daily_cap' | 'unavailable' | null;
+    }
   | { kind: 'fields'; fields: UnlockFields }
   | Failure;
 
@@ -191,7 +197,10 @@ export async function unlockReport(req: UnlockRequest, honeypot = ''): Promise<U
     const report = b.report as unknown as Report;
     // The plan may arrive beside the report or inside it.
     if (isObject(b.plan) && !report.plan) report.plan = b.plan as unknown as Report['plan'];
-    return { kind: 'ok', reportToken: b.report_token, report, emailed: b.emailed === true };
+    const emailed = b.emailed === true;
+    const emailSkipped =
+      !emailed && (b.email_skipped === 'daily_cap' || b.email_skipped === 'unavailable') ? b.email_skipped : null;
+    return { kind: 'ok', reportToken: b.report_token, report, emailed, emailSkipped };
   }
   return { kind: 'network' };
 }

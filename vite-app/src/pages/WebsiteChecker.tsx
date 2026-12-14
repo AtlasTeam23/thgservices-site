@@ -17,9 +17,9 @@ import { useCheckerFlow } from './checker/useCheckerFlow';
 const TITLE = 'Free Website Checker | THG AI Services';
 const TOKEN_RE = /^[A-Za-z0-9_-]{16,200}$/;
 
-function OptionalEmailCopy({ onSend }: { onSend: (email: string) => Promise<'sent' | 'already' | 'failed'> }) {
+function OptionalEmailCopy({ onSend }: { onSend: (email: string) => Promise<'sent' | 'already' | 'paused' | 'failed'> }) {
   const [email, setEmail] = useState('');
-  const [state, setState] = useState<'idle' | 'sending' | 'failed' | 'already'>('idle');
+  const [state, setState] = useState<'idle' | 'sending' | 'failed' | 'already' | 'paused'>('idle');
   const valid = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim());
   return (
     <form
@@ -48,6 +48,11 @@ function OptionalEmailCopy({ onSend }: { onSend: (email: string) => Promise<'sen
       {state === 'already' ? (
         <p className="ck-notice" role="status">
           {copy.ALREADY_SENT}
+        </p>
+      ) : null}
+      {state === 'paused' ? (
+        <p className="ck-notice" role="status">
+          {copy.EMAIL_PAUSED}
         </p>
       ) : null}
       {state === 'failed' ? (
@@ -200,7 +205,13 @@ function CheckerScreen({ rawToken }: { rawToken: string }) {
           <Breakdown
             report={flow.report}
             notice={
-              flow.emailedTo ? copy.EMAILED_TO(flow.emailedTo) : flow.emailFailed ? copy.EMAIL_NOT_SENT : null
+              flow.emailedTo
+                ? copy.EMAILED_TO(flow.emailedTo)
+                : flow.emailPaused
+                  ? copy.EMAIL_PAUSED
+                  : flow.emailFailed
+                    ? copy.EMAIL_NOT_SENT
+                    : null
             }
             copyState={flow.copyState}
             link={flow.reportToken ? reportLink(flow.reportToken) : null}

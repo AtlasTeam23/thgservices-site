@@ -3,12 +3,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/index';
 import type { PlanClient, PlanParams } from '../src/checker/plan';
 import { REPLY_JSON_SCHEMA } from '../src/llm';
+import { checkerDailyEmails, checkerDailyReports } from '../src/env';
 import { globalCheckerPlanName, hitLimiter } from '../src/limits';
 import {
+  CHECKER_REPORT_DAY_LIMIT,
   CHECKER_REPORT_IP,
   CHECKER_SCAN_DAY_LIMIT,
+  CHECKER_TRAP_RULE,
+  checkerReportDayIpName,
   checkerReportIpName,
   checkerScanDayIpName,
+  checkerUnlockEmailName,
+  globalCheckerEmailName,
+  globalCheckerReportName,
+  globalCheckerTrapName,
   untilMidnightRule,
 } from '../src/limits';
 import { call, captureLogs, fixedCount, randomIp, randomUuid, testEnv } from './helpers';
@@ -363,6 +371,96 @@ describe('honeypot', () => {
     expect(await res.json()).toMatchObject({ ok: true, emailed: false });
     expect(net.calls).toHaveLength(0);
   });
+
+  const trapLines = (logs: string[]) => logs.filter((l) => l.includes('"event":"checker_trap"')).map((l) => JSON.parse(l));
+
+  it('logs one checker_trap line for a scan hit, with a count and no outside call', async () => {
+    const logs = captureLogs();
+    const net = stubNetwork();
+    const res = await scan({ company_website: 'https://spam.example' });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ ok: true, gated: true, overall: { grade: 'C' } });
+    expect(trapLines(logs)).toEqual([{ event: 'checker_trap', route: 'scan', has_token: false, count: 1 }]);
+    expect(net.calls).toHaveLength(0);
+  });
+
+  it('logs a checker_trap line for an unlock hit, with the same answer as before', async () => {
+    const logs = captureLogs();
+    const net = stubNetwork();
+    const res = await unlock({ company_website: 'x' });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ ok: true, report: null, plan: null, emailed: false });
+    expect(trapLines(logs)).toEqual([{ event: 'checker_trap', route: 'unlock', has_token: false, count: 1 }]);
+    expect(net.calls).toHaveLength(0);
+  });
+
+  it('counts hits on both routes in one counter per day', async () => {
+    const logs = captureLogs();
+    stubNetwork();
+    const env = checkerEnv();
+    await scan({ company_website: 'x' }, { env });
+    await unlock({ company_website: 'x' }, { env });
+    expect(trapLines(logs).map((l) => [l.route, l.count])).toEqual([['scan', 1], ['unlock', 2]]);
+    expect(await fixedCount(env, globalCheckerTrapName())).toBe(2);
+  });
+
+  it('says has_token true when the body carried a Turnstile token', async () => {
+    const logs = captureLogs();
+    stubNetwork();
+    await scan({ company_website: 'x', turnstileToken: 'a-token' });
+    await unlock({ company_website: 'x', turnstileToken: 'a-token' });
+    await scan({ company_website: 'x', turnstileToken: '' });
+    expect(trapLines(logs).map((l) => l.has_token)).toEqual([true, true, false]);
+  });
+
+  it('never logs anything the visitor sent', async () => {
+    const logs = captureLogs();
+    const net = stubNetwork();
+    await scan({ url: 'typed-by-bot.example', company_website: 'HONEYVALUE', email: 'trapper@example.com', turnstileToken: 'TOKENVALUE123' });
+    await unlock({ company_website: 'HONEYVALUE', email: 'trapper@example.com', name: 'Trapper Name', turnstileToken: 'TOKENVALUE123' });
+    expect(trapLines(logs)).toHaveLength(2);
+    const joined = logs.join('\n');
+    for (const secret of ['typed-by-bot', 'HONEYVALUE', 'trapper@example.com', 'Trapper', 'TOKENVALUE123']) {
+      expect(joined, `log line leaked ${secret}`).not.toContain(secret);
+    }
+    expect(net.calls).toHaveLength(0);
+  });
+
+  it('logs each of the first 100 hits of a day, then only every 100th', async () => {
+    const logs = captureLogs();
+    stubNetwork();
+    const env = checkerEnv();
+    await hitLimiter(env, globalCheckerTrapName(), CHECKER_TRAP_RULE, 100);
+    await scan({ company_website: 'x' }, { env }); // the 101st
+    expect(trapLines(logs)).toEqual([]);
+    expect(await fixedCount(env, globalCheckerTrapName())).toBe(101);
+    await hitLimiter(env, globalCheckerTrapName(), CHECKER_TRAP_RULE, 98); // 199
+    await unlock({ company_website: 'x' }, { env }); // the 200th
+    expect(trapLines(logs)).toEqual([{ event: 'checker_trap', route: 'unlock', has_token: false, count: 200 }]);
+    expect(await fixedCount(env, globalCheckerTrapName())).toBe(200);
+  });
+
+  it('logs an unlock hit without a count when the limiter is down, and answers as usual', async () => {
+    const logs = captureLogs();
+    stubNetwork();
+    const down = { getByName: () => ({ hit: () => Promise.reject(new Error('do exploded')) }) };
+    const res = await unlock({ company_website: 'x' }, { env: checkerEnv({ LIMITER: down }) });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ ok: true, report: null, plan: null, emailed: false });
+    expect(trapLines(logs)).toEqual([{ event: 'checker_trap', route: 'unlock', has_token: false }]);
+  });
+
+  it('still answers normally, and logs the hit without a count, when the limiter is down', async () => {
+    const logs = captureLogs();
+    const net = stubNetwork();
+    const down = { getByName: () => ({ hit: () => Promise.reject(new Error('do exploded')) }) };
+    const res = await scan({ company_website: 'x' }, { env: checkerEnv({ LIMITER: down }) });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ ok: true, gated: true, overall: { grade: 'C' } });
+    expect(trapLines(logs)).toEqual([{ event: 'checker_trap', route: 'scan', has_token: false }]);
+    expect(logs.filter((l) => l.includes('"where":"checker_trap"')).map((l) => JSON.parse(l))).toEqual([{ event: 'limiter_error', where: 'checker_trap' }]);
+    expect(net.calls).toHaveLength(0);
+  });
 });
 
 describe('limits', () => {
@@ -413,6 +511,65 @@ describe('limits', () => {
     const res = await call(`/checker/report?r=${TOKEN}`, { ip, env, app: appWith() });
     expect(res.status).toBe(429);
     expect(net.grader()).toHaveLength(0);
+  });
+
+  it('allows 300 report reads per Eastern day per address, then answers 429 with Retry-After', async () => {
+    const net = stubNetwork();
+    const ip = randomIp();
+    const env = checkerEnv();
+    const name = await checkerReportDayIpName(ip, env.RATE_SALT);
+    await hitLimiter(env, name, untilMidnightRule(CHECKER_REPORT_DAY_LIMIT), CHECKER_REPORT_DAY_LIMIT);
+    expect(await fixedCount(env, name)).toBe(CHECKER_REPORT_DAY_LIMIT);
+    const res = await call(`/checker/report?r=${TOKEN}`, { ip, env, app: appWith() });
+    expect(res.status).toBe(429);
+    expect(await res.json()).toEqual({ ok: false, error: 'rate_limited' });
+    expect(Number(res.headers.get('Retry-After'))).toBeGreaterThan(0);
+    expect(net.grader()).toHaveLength(0);
+    expect(await fixedCount(env, globalCheckerReportName())).toBe(0); // a refused read leaves the site counter alone
+    expect((await call(`/checker/report?r=${TOKEN}`, { ip: randomIp(), env, app: appWith() })).status).toBe(200); // another address is untouched
+  });
+
+  it('stops saved-report reads for everyone at CHECKER_DAILY_REPORTS and says so with 503 capacity', async () => {
+    const net = stubNetwork();
+    const env = checkerEnv({ CHECKER_DAILY_REPORTS: '2' });
+    const read = () => call(`/checker/report?r=${TOKEN}`, { ip: randomIp(), env, app: appWith() });
+    expect((await read()).status).toBe(200);
+    expect((await read()).status).toBe(200);
+    const res = await read();
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ ok: false, error: 'capacity' });
+    expect(Number(res.headers.get('Retry-After'))).toBeGreaterThan(0);
+    expect(net.grader()).toHaveLength(2);
+    expect(net.grader().every((c) => c.json.action === 'report')).toBe(true);
+  });
+
+  it('refuses every saved-report read when CHECKER_DAILY_REPORTS is 0, without calling the grader', async () => {
+    const net = stubNetwork();
+    const res = await call(`/checker/report?r=${TOKEN}`, { env: checkerEnv({ CHECKER_DAILY_REPORTS: '0' }), app: appWith() });
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ ok: false, error: 'capacity' });
+    expect(net.grader()).toHaveLength(0);
+  });
+
+  it('does not move the day counter or the site counter for a malformed token', async () => {
+    const net = stubNetwork();
+    const ip = randomIp();
+    const env = checkerEnv();
+    for (const path of ['/checker/report', '/checker/report?r=short', '/checker/report?r=%3Cscript%3E']) {
+      expect((await call(path, { ip, env, app: appWith() })).status).toBe(404);
+    }
+    expect(await fixedCount(env, await checkerReportDayIpName(ip, env.RATE_SALT))).toBe(0);
+    expect(await fixedCount(env, globalCheckerReportName())).toBe(0);
+    expect(net.grader()).toHaveLength(0);
+    expect((await call(`/checker/report?r=${TOKEN}`, { ip, env, app: appWith() })).status).toBe(200);
+    expect(await fixedCount(env, await checkerReportDayIpName(ip, env.RATE_SALT))).toBe(1);
+    expect(await fixedCount(env, globalCheckerReportName())).toBe(1);
+  });
+
+  it('defaults CHECKER_DAILY_REPORTS to 5000 for a missing, blank or junk value', () => {
+    for (const value of [undefined, '', '  ', 'abc', '-1']) expect(checkerDailyReports(checkerEnv({ CHECKER_DAILY_REPORTS: value }))).toBe(5000);
+    expect(checkerDailyReports(checkerEnv({ CHECKER_DAILY_REPORTS: '0' }))).toBe(0);
+    expect(checkerDailyReports(checkerEnv({ CHECKER_DAILY_REPORTS: '7' }))).toBe(7);
   });
 
   it('stops scans for everyone at CHECKER_DAILY_SCANS and says so with 503 capacity', async () => {
@@ -1014,6 +1171,221 @@ describe('plan budget', () => {
     const ok = JSON.stringify({ summary: 'Start here.', items: [{ check_id: 'seo.title_tag', text: 'Keep the title between 30 and 60 characters.' }] });
     const res2 = await unlock(gatedBody(), { app: appWith(planClient(ok).client) });
     expect(((await res2.json()) as any).plan).not.toBeNull();
+  });
+});
+
+describe('email budget', () => {
+  const unlockFrom = (env: ReturnType<typeof checkerEnv>, extra: Record<string, unknown> = {}) =>
+    unlock(gatedBody({ email: `person-${randomUuid()}@example.com`, ...extra }), { env, ip: randomIp() });
+  const emailLimiterDown = () => {
+    const real = checkerEnv().LIMITER;
+    return {
+      getByName: (name: string) =>
+        name.startsWith('global:checker-email:') ? { hit: () => Promise.reject(new Error('do exploded')) } : real.getByName(name),
+    };
+  };
+
+  it('emails only while CHECKER_DAILY_EMAILS has room; the report, plan and lead still happen', async () => {
+    const net = stubNetwork();
+    const logs = captureLogs();
+    const env = checkerEnv({ CHECKER_DAILY_EMAILS: '2' });
+    for (let i = 0; i < 2; i += 1) {
+      const body = (await (await unlockFrom(env)).json()) as Record<string, any>;
+      expect(body.emailed).toBe(true);
+      expect(body).not.toHaveProperty('email_skipped');
+    }
+    expect(net.resend()).toHaveLength(2);
+    const res = await unlockFrom(env);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, any>;
+    expect(body).toMatchObject({ ok: true, emailed: false, email_skipped: 'daily_cap', report_token: TOKEN });
+    expect(body.report.host).toBe(HOST);
+    expect(body.plan).not.toBeNull();
+    expect(net.resend()).toHaveLength(2);
+    expect(net.lead()).toHaveLength(3);
+    expect(logs.filter((l) => l.includes('"event":"checker_email_skipped"')).map((l) => JSON.parse(l))).toEqual([{ event: 'checker_email_skipped', reason: 'cap' }]);
+    expect(await fixedCount(env, globalCheckerEmailName())).toBe(2);
+  });
+
+  it('applies to the "Email me a copy" repeat too', async () => {
+    const net = stubNetwork();
+    const env = checkerEnv({ CHECKER_DAILY_EMAILS: '1' });
+    expect(((await (await unlockFrom(env)).json()) as any).emailed).toBe(true); // uses the day's one email
+    const scanId = randomUuid();
+    const opts = { country: 'CA', env };
+    expect(await (await unlock({ scanId, industry: 'trade' }, opts)).json()).toMatchObject({ ok: true, emailed: false });
+    const copy = await unlock({ scanId, email: 'visitor@example.com' }, { ...opts, ip: randomIp() });
+    expect(copy.status).toBe(200);
+    const body = (await copy.json()) as Record<string, any>;
+    expect(body).toMatchObject({ ok: true, report_token: TOKEN, emailed: false, email_skipped: 'daily_cap' });
+    expect(net.resend()).toHaveLength(1);
+  });
+
+  it('switches report emails off at 0, without touching the counter', async () => {
+    const net = stubNetwork();
+    const real = checkerEnv().LIMITER;
+    const touched: string[] = [];
+    const env = checkerEnv({ CHECKER_DAILY_EMAILS: '0', LIMITER: { getByName: (name: string) => (touched.push(name), real.getByName(name)) } });
+    const body = (await (await unlockFrom(env)).json()) as Record<string, any>;
+    expect(body).toMatchObject({ ok: true, emailed: false, email_skipped: 'daily_cap' });
+    expect(body.plan).not.toBeNull();
+    expect(net.resend()).toHaveLength(0);
+    expect(touched.some((name) => name.startsWith('ip:checker-signup:'))).toBe(true);
+    expect(touched.filter((name) => name.startsWith('global:checker-email:'))).toEqual([]);
+  });
+
+  it('defaults to 50 for a missing, blank or junk value', () => {
+    for (const value of [undefined, '', '  ', 'abc', '-3']) expect(checkerDailyEmails(checkerEnv({ CHECKER_DAILY_EMAILS: value }))).toBe(50);
+    expect(checkerDailyEmails(checkerEnv({ CHECKER_DAILY_EMAILS: '0' }))).toBe(0);
+    expect(checkerDailyEmails(checkerEnv({ CHECKER_DAILY_EMAILS: '7' }))).toBe(7);
+  });
+
+  it('gives the unit back when the send fails, and the answer still says emailed', async () => {
+    stubNetwork({ resend: 500 });
+    const logs = captureLogs();
+    const env = checkerEnv();
+    const body = (await (await unlockFrom(env)).json()) as Record<string, any>;
+    expect(body.emailed).toBe(true);
+    expect(body).not.toHaveProperty('email_skipped');
+    expect(logs.some((l) => l.includes('checker_email_failed'))).toBe(true);
+    expect(await fixedCount(env, globalCheckerEmailName())).toBe(0);
+  });
+
+  it('gives the unit back when a repeat "Email me a copy" fails to send', async () => {
+    stubNetwork({ resend: 500 });
+    const env = checkerEnv();
+    const scanId = randomUuid();
+    const opts = { country: 'CA', env };
+    await unlock({ scanId, industry: 'trade' }, opts);
+    const copy = await unlock({ scanId, email: 'visitor@example.com' }, { ...opts, ip: randomIp() });
+    expect(((await copy.json()) as any).emailed).toBe(true);
+    expect(await fixedCount(env, globalCheckerEmailName())).toBe(0);
+  });
+
+  it('counts the lead-fallback email, so a report email and a fallback make 2', async () => {
+    const net = stubNetwork({ lead: 500 });
+    const env = checkerEnv();
+    const body = (await (await unlockFrom(env)).json()) as Record<string, any>;
+    expect(body.emailed).toBe(true);
+    const recipients = net.resend().map((c) => c.json.to[0] as string);
+    expect(recipients).toHaveLength(2);
+    expect(recipients).toContain('developer@leadquik.com');
+    expect(recipients.some((to) => to.startsWith('person-'))).toBe(true);
+    expect(await fixedCount(env, globalCheckerEmailName())).toBe(2);
+  });
+
+  it('never holds back the lead-fallback email, even at a cap of 0', async () => {
+    const net = stubNetwork({ lead: 500 });
+    const env = checkerEnv({ CHECKER_DAILY_EMAILS: '0' });
+    const body = (await (await unlockFrom(env)).json()) as Record<string, any>;
+    expect(body).toMatchObject({ emailed: false, email_skipped: 'daily_cap' });
+    expect(net.resend().map((c) => c.json.to[0])).toEqual(['developer@leadquik.com']);
+  });
+
+  it('never holds back the lead-fallback email once the day is used up', async () => {
+    const net = stubNetwork({ lead: 500 });
+    const env = checkerEnv({ CHECKER_DAILY_EMAILS: '1' });
+    await unlockFrom(env); // report email 1, fallback 2: now over the cap
+    expect(await fixedCount(env, globalCheckerEmailName())).toBe(2);
+    await unlockFrom(env);
+    expect(net.resend().filter((c) => c.json.to[0] === 'developer@leadquik.com')).toHaveLength(2);
+    expect(net.resend().filter((c) => c.json.to[0] !== 'developer@leadquik.com')).toHaveLength(1);
+  });
+
+  it('answers the once-a-day "already sent" repeat with emailed false, no email_skipped, and takes no unit', async () => {
+    const net = stubNetwork();
+    const env = checkerEnv();
+    const scanId = randomUuid();
+    const body = gatedBody({ scanId, email: 'same@example.com' });
+    expect(((await (await unlock(body, { env })).json()) as any).emailed).toBe(true);
+    expect(await fixedCount(env, globalCheckerEmailName())).toBe(1);
+    const again = (await (await unlock(body, { env, ip: randomIp() })).json()) as Record<string, any>;
+    expect(again).toMatchObject({ ok: true, emailed: false });
+    expect(again).not.toHaveProperty('email_skipped');
+    expect(await fixedCount(env, globalCheckerEmailName())).toBe(1);
+    expect(net.resend()).toHaveLength(1);
+  });
+
+  it('leaves email_skipped out when no address was given or email is not configured', async () => {
+    stubNetwork();
+    const none = (await (await unlock({ scanId: randomUuid(), industry: 'trade' }, { country: 'CA', env: checkerEnv() })).json()) as Record<string, any>;
+    expect(none).toMatchObject({ emailed: false });
+    expect(none).not.toHaveProperty('email_skipped');
+    const off = (await (await unlockFrom(checkerEnv({ RESEND_API_KEY: undefined }))).json()) as Record<string, any>;
+    expect(off).toMatchObject({ emailed: false });
+    expect(off).not.toHaveProperty('email_skipped');
+  });
+
+  it('keeps the report when only the email counter fails, and says the email is unavailable', async () => {
+    const net = stubNetwork();
+    const logs = captureLogs();
+    const env = checkerEnv({ LIMITER: emailLimiterDown() });
+    const res = await unlockFrom(env);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, any>;
+    expect(body).toMatchObject({ ok: true, report_token: TOKEN, emailed: false, email_skipped: 'unavailable' });
+    expect(body.report.host).toBe(HOST);
+    expect(body.plan).not.toBeNull();
+    expect(net.resend()).toHaveLength(0);
+    expect(logs.filter((l) => l.includes('"where":"checker_email"')).map((l) => JSON.parse(l))).toEqual([{ event: 'limiter_error', where: 'checker_email' }]);
+    expect(logs.filter((l) => l.includes('"event":"checker_email_skipped"')).map((l) => JSON.parse(l))).toEqual([{ event: 'checker_email_skipped', reason: 'limiter' }]);
+  });
+
+  it('gives the once-a-day allowance back when the budget holds the copy back', async () => {
+    const net = stubNetwork();
+    const env = checkerEnv({ CHECKER_DAILY_EMAILS: '1' });
+    await unlockFrom(env); // uses the day's one email
+    const scanId = randomUuid();
+    const opts = { country: 'CA', env };
+    await unlock({ scanId, industry: 'trade' }, opts);
+    const copy = await unlock({ scanId, email: 'visitor@example.com' }, { ...opts, ip: randomIp() });
+    expect(await copy.json()).toMatchObject({ emailed: false, email_skipped: 'daily_cap' });
+    expect(await fixedCount(env, await checkerUnlockEmailName(scanId, 'visitor@example.com', env.RATE_SALT))).toBe(0);
+    expect(net.resend()).toHaveLength(1);
+  });
+
+  it('gives the allowance back when the budget counter is down, so a later ask is emailed', async () => {
+    const net = stubNetwork();
+    const scanId = randomUuid();
+    await unlock({ scanId, industry: 'trade' }, { country: 'CA', env: checkerEnv() });
+    const down = await unlock({ scanId, email: 'visitor@example.com' }, { country: 'CA', env: checkerEnv({ LIMITER: emailLimiterDown() }), ip: randomIp() });
+    expect(await down.json()).toMatchObject({ emailed: false, email_skipped: 'unavailable' });
+    expect(net.resend()).toHaveLength(0);
+    const later = await unlock({ scanId, email: 'visitor@example.com' }, { country: 'CA', env: checkerEnv(), ip: randomIp() });
+    expect(await later.json()).toMatchObject({ emailed: true });
+    expect(net.resend()).toHaveLength(1);
+  });
+
+  it('still answers when the refund of a failed send throws, and logs it once', async () => {
+    stubNetwork({ resend: 500 });
+    const logs = captureLogs();
+    const real = checkerEnv().LIMITER;
+    const limiter = {
+      getByName: (name: string) => {
+        const stub = real.getByName(name);
+        return name.startsWith('global:checker-email:')
+          ? { hit: (...args: Parameters<typeof stub.hit>) => stub.hit(...args), refund: () => Promise.reject(new Error('do exploded')) }
+          : stub;
+      },
+    };
+    const res = await unlockFrom(checkerEnv({ LIMITER: limiter }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ ok: true, emailed: true });
+    expect(logs.filter((l) => l.includes('"where":"checker_email_refund"')).map((l) => JSON.parse(l))).toEqual([{ event: 'limiter_error', where: 'checker_email_refund' }]);
+  });
+
+  it('keeps logs to counters only with the new events in play', async () => {
+    const logs = captureLogs();
+    stubNetwork({ lead: 500 });
+    await scan({ url: 'secret-typed-site.example', company_website: 'HONEYVALUE', turnstileToken: 'TOKENVALUE123' });
+    await unlock(gatedBody({ email: 'jane@example.com' }), { env: checkerEnv({ CHECKER_DAILY_EMAILS: '0' }) });
+    await unlock(gatedBody({ email: 'jane@example.com' }), { env: checkerEnv({ LIMITER: emailLimiterDown() }) });
+    const joined = logs.join('\n');
+    expect(joined).toContain('checker_trap');
+    expect(joined).toContain('checker_email_skipped');
+    for (const secret of [HOST, 'secret-typed-site', 'HONEYVALUE', 'TOKENVALUE123', 'Jane', 'jane@example.com', TOKEN, GRADER_SECRET, LEAD_URL, 'placeholder-not-a-real-key']) {
+      expect(joined, `log line leaked ${secret}`).not.toContain(secret);
+    }
   });
 });
 

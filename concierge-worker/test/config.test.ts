@@ -95,6 +95,11 @@ describe('wrangler.jsonc', () => {
     expect(config.vars.CHECKER_REQUIRE_TURNSTILE).toBe('true');
   });
 
+  it('carries the checker budgets: 50 emails and 5000 saved-report reads a day', () => {
+    expect(config.vars.CHECKER_DAILY_EMAILS).toBe('50');
+    expect(config.vars.CHECKER_DAILY_REPORTS).toBe('5000');
+  });
+
   it('never puts a secret in the committed vars', () => {
     for (const secret of ['LLM_API_KEY', 'RESEND_API_KEY', 'TURNSTILE_SECRET_KEY', 'LEADQUIK_WEBHOOK_URL', 'ELEVENLABS_API_KEY']) {
       expect(config.vars, secret).not.toHaveProperty(secret);

@@ -62,6 +62,8 @@ export const OPTIONAL_EMAIL_BUTTON = 'Send';
 export const EMAILED_TO = (email: string) => `We emailed a copy to ${email}.`;
 export const EMAIL_NOT_SENT =
   "We couldn't email a copy just now. Use Copy link to this report to keep it.";
+export const EMAIL_PAUSED =
+  "We've reached today's limit for report emails, so we didn't send a copy. Use Copy link to this report to keep it.";
 
 export const PLAN_HEADING = 'Your action plan';
 export const FIX_FIRST_HEADING = 'Fix these first';
@@ -103,6 +105,7 @@ export const FAILURE: Record<FailReason, (host: string) => string> = {
 
 export const RATE_LIMITED = "You've run several checks in a row. Try again in a few minutes.";
 export const DAILY_CAP = "We've run a lot of checks today. Try again tomorrow.";
+export const REPORT_DAILY_CAP = "We've opened a lot of reports today. Try your link again tomorrow.";
 export const EXPIRED = 'That check has expired. Run the check again.';
 export const BAD_REQUEST = 'Something was off with that request. Run the check again.';
 export const ALREADY_SENT = 'We already sent a copy to that address today.';
