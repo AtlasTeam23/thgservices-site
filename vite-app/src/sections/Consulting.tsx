@@ -186,7 +186,7 @@ export default function Consulting() {
         >
           <img
             src="/photos/consulting-conversation.jpg"
-            alt="Two business owners at a small conference table, mid-conversation"
+            alt="Two business owners talking at a conference table, with a laptop and notebook open"
             loading="lazy"
             style={{
               width: '100%',
