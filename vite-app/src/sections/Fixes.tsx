@@ -56,7 +56,7 @@ export default function Fixes() {
           {FIXES_INTRO}
         </p>
 
-        <ul className="ofr-fixes">
+        <ul className="ofr-fixes" role="list">
           {FIXES.map((fix) => (
             <li data-reveal className="ofr-fix" key={fix.leak}>
               <span className="ofr-fix-leak">

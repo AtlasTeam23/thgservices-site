@@ -113,7 +113,7 @@ export const FIXES: readonly Fix[] = [
   {
     leak: 'Blind ad spend',
     title: 'Know which ads bring in jobs.',
-    body: 'We audit your Google Ads with 15+ years of AdWords experience and set up tracking that works. In some cases we’ve saved customers $80K a year while tripling return on ad spend.',
+    body: 'We audit your Google Ads with 15+ years of AdWords experience and set up tracking that works. With Blaze, our AI ad-spend agent, in some cases we’ve saved customers $80K a year while tripling return on ad spend.',
     tool: 'Google Ads · Blaze',
   },
   {

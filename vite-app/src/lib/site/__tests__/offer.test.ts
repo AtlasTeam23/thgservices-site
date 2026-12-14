@@ -1,7 +1,21 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { CHECKER_LINKS_LIVE, CHECKER_PATH } from '../../checker/config';
 import * as offer from '../offer';
+
+/** Load the copy as it reads with the checker hidden or public. */
+async function loadOffer(checkerLive: boolean) {
+  vi.resetModules();
+  vi.doMock('../../checker/config', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../checker/config')>()),
+    CHECKER_LINKS_LIVE: checkerLive,
+  }));
+  return import('../offer');
+}
+
+afterEach(() => {
+  vi.doUnmock('../../checker/config');
+  vi.resetModules();
+});
 
 /** Every visitor-facing string in the offer copy, flattened. */
 function allCopy(value: unknown): string[] {
@@ -17,8 +31,17 @@ describe('offer copy', () => {
     expect(offer.FIXES).toHaveLength(offer.PAINS.length);
   });
 
-  it('asks for the free website check only once the checker is public', () => {
-    expect(offer.PRIMARY_CTA.href).toBe(CHECKER_LINKS_LIVE ? CHECKER_PATH : '#contact');
+  it('asks for a conversation while the checker is hidden', async () => {
+    const hidden = await loadOffer(false);
+    expect(hidden.PRIMARY_CTA).toEqual({ label: 'Fix my missed leads', href: '#contact' });
+  });
+
+  it('asks for the free website check once the checker is public', async () => {
+    const live = await loadOffer(true);
+    expect(live.PRIMARY_CTA).toEqual({
+      label: 'Get my free website check',
+      href: '/website-checker/',
+    });
   });
 
   it('makes no promise that has not been decided: no prices, guarantees, trials or licensing', () => {

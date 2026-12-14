@@ -20,7 +20,7 @@ export default function HowItWorks() {
           {STEPS_HEADING}
         </h2>
 
-        <ol className="ofr-steps">
+        <ol className="ofr-steps" role="list">
           {STEPS.map((step) => (
             <li data-reveal className="ofr-step" key={step.title}>
               <h3>{step.title}</h3>

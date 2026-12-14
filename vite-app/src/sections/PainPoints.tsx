@@ -31,7 +31,7 @@ export default function PainPoints() {
           {PAINS_INTRO}
         </p>
 
-        <ul className="ofr-pains">
+        <ul className="ofr-pains" role="list">
           {PAINS.map((pain, i) => (
             <li data-reveal className="ofr-pain" key={pain.title}>
               <span className="ofr-pain-num" aria-hidden>
