@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import { isConciergeEnabled, openConcierge } from '../components/concierge';
+import { isConciergeEnabled } from '../components/concierge';
+// "Try it now" and the preview card ask for exactly the same thing.
+import { openTryChat } from '../lib/site/tryChat';
 import {
   DISCLOSURE,
   GREETING,
@@ -26,9 +28,6 @@ const PREVIEW_QUESTION = 'What do you do?';
 const PREVIEW_ANSWER =
   'We sit down with local business owners, learn how your day actually runs, and fix the busywork with the right mix of software and AI tools. Want me to have someone call you?';
 
-// "Try it now" and the preview card ask for exactly the same thing.
-const TRY_REQUEST = { source: 'section_cta', quickReply: 'Try the AI Concierge' } as const;
-const openTryChat = () => openConcierge(TRY_REQUEST);
 
 // The card is desktop-only (see the .aic-card-wrap CSS below). Phones never get the clip.
 const DESKTOP_QUERY = '(min-width: 900px)';

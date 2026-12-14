@@ -7,10 +7,11 @@ import { CHECKER_LINKS_LIVE, CHECKER_LINK_LABEL, CHECKER_PATH } from '../lib/che
 gsap.registerPlugin(ScrollTrigger);
 
 const navLinks = [
-  { label: 'Products', anchor: '#products' },
-  { label: 'Consulting', anchor: '#consulting' },
-  { label: 'Capabilities', anchor: '#capabilities' },
+  { label: 'The fix', anchor: '#fixes' },
+  { label: 'How it works', anchor: '#how' },
+  { label: 'Services', anchor: '#consulting' },
   { label: 'About', anchor: '#about' },
+  { label: 'Products', anchor: '#products' },
   { label: 'Contact', anchor: '#contact' },
   // Shown only once the checker launches publicly (one constant, lib/checker/config.ts).
   ...(CHECKER_LINKS_LIVE ? [{ label: CHECKER_LINK_LABEL, anchor: CHECKER_PATH }] : []),

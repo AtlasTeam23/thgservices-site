@@ -2,6 +2,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { render } from '@testing-library/react';
 
 import Hero from '../Hero';
+import PainPoints from '../PainPoints';
+import Fixes from '../Fixes';
+import HowItWorks from '../HowItWorks';
 import Work from '../Work';
 import FeaturedApp from '../FeaturedApp';
 import Consulting from '../Consulting';
@@ -9,6 +12,8 @@ import AiConcierge from '../AiConcierge';
 import About from '../About';
 import { ThemeProvider } from '../../lib/theme';
 import { initAnalytics } from '../../lib/analytics';
+import { PRIMARY_CTA } from '../../lib/site/offer';
+import { CONCIERGE_OPEN_EVENT } from '../../components/concierge/events';
 
 // Real sections, real click listener, observed at the dataLayer.
 function sent(): unknown[][] {
@@ -57,28 +62,80 @@ beforeEach(() => {
 describe('Hero CTAs', () => {
   it('labels the three hero CTAs with static ids and labels', () => {
     const { container } = render(<Hero />);
-    const products = ctaIn(container, 'hero_products');
-    const contact = ctaIn(container, 'hero_contact');
+    const primary = ctaIn(container, 'hero_primary');
+    const tryIt = ctaIn(container, 'hero_try');
     const pill = ctaIn(container, 'nav_contact');
-    expect(products).toHaveAttribute('data-cta-label', 'Our products');
-    expect(products).toHaveTextContent('Our products');
-    expect(contact).toHaveAttribute('data-cta-label', 'Contact us');
-    expect(contact.closest('.actions')).not.toBeNull();
+    expect(primary).toHaveAttribute('data-cta-label', PRIMARY_CTA.label);
+    expect(primary).toHaveAttribute('href', PRIMARY_CTA.href);
+    expect(primary).toHaveTextContent(PRIMARY_CTA.label);
+    expect(primary.closest('.actions')).not.toBeNull();
+    expect(tryIt).toHaveAttribute('data-cta-label', 'Try the AI helper');
+    expect(tryIt.closest('.actions')).not.toBeNull();
     expect(pill).toHaveAttribute('data-cta-label', 'Contact us');
     expect(pill.closest('nav.pill')).not.toBeNull();
   });
 
   it('reports each as a cta_click from the hero with the brand', () => {
     const { container } = render(<Hero />);
-    ctaIn(container, 'hero_products').click();
-    ctaIn(container, 'hero_contact').click();
+    ctaIn(container, 'hero_primary').click();
+    ctaIn(container, 'hero_try').click();
     ctaIn(container, 'nav_contact').click();
     // Hero is rendered without its page <section id> wrapper being in a Home, but it owns id="hero".
     expect(sent()).toEqual([
-      ['event', 'cta_click', { cta_id: 'hero_products', cta_label: 'Our products', link_location: 'hero', brand: 'thg-ga' }],
-      ['event', 'cta_click', { cta_id: 'hero_contact', cta_label: 'Contact us', link_location: 'hero', brand: 'thg-ga' }],
+      ['event', 'cta_click', { cta_id: 'hero_primary', cta_label: PRIMARY_CTA.label, link_location: 'hero', brand: 'thg-ga' }],
+      ['event', 'cta_click', { cta_id: 'hero_try', cta_label: 'Try the AI helper', link_location: 'hero', brand: 'thg-ga' }],
       ['event', 'cta_click', { cta_id: 'nav_contact', cta_label: 'Contact us', link_location: 'hero', brand: 'thg-ga' }],
     ]);
+  });
+
+  it('opens the chat walkthrough from "Try the AI helper"', () => {
+    const seen: unknown[] = [];
+    const listener = (e: Event) => seen.push((e as CustomEvent).detail);
+    window.addEventListener(CONCIERGE_OPEN_EVENT, listener);
+    const { container } = render(<Hero />);
+    ctaIn(container, 'hero_try').click();
+    window.removeEventListener(CONCIERGE_OPEN_EVENT, listener);
+    expect(seen).toEqual([{ source: 'section_cta', quickReply: 'Try the AI Concierge' }]);
+  });
+});
+
+describe('Pain-point sections', () => {
+  it('gives each section the one main CTA, reported from its own section', () => {
+    const cases = [
+      { id: 'why_primary', location: 'why', ui: <PainPoints /> },
+      { id: 'fixes_primary', location: 'fixes', ui: <Fixes /> },
+      { id: 'how_primary', location: 'how', ui: <HowItWorks /> },
+    ];
+    for (const { id, location, ui } of cases) {
+      const { container, unmount } = render(ui);
+      const cta = ctaIn(container, id);
+      expect(cta).toHaveAttribute('href', PRIMARY_CTA.href);
+      expect(cta).toHaveAttribute('data-cta-label', PRIMARY_CTA.label);
+      cta.click();
+      expect(sent()).toEqual([
+        ['event', 'cta_click', { cta_id: id, cta_label: PRIMARY_CTA.label, link_location: location, brand: 'thg-ga' }],
+      ]);
+      window.dataLayer?.splice(0, window.dataLayer.length);
+      unmount();
+    }
+  });
+
+  it('reports the phone button as a phone call, without the number', () => {
+    const { container } = render(<PainPoints />);
+    const phone = container.querySelector<HTMLAnchorElement>('a[href^="tel:"]');
+    expect(phone).not.toBeNull();
+    phone!.click();
+    expect(sent()).toEqual([['event', 'phone_call_click', { link_location: 'why', brand: 'thg-ga' }]]);
+    expect(JSON.stringify(sent())).not.toMatch(/866|519|7993/);
+  });
+
+  it('labels the two links inside the fix cards', () => {
+    const { container } = render(<Fixes />);
+    expect(ctaIn(container, 'fixes_try')).toHaveAttribute('data-cta-label', 'Try it now');
+    const leadquik = ctaIn(container, 'fixes_leadquik');
+    expect(leadquik).toHaveAttribute('data-cta-label', 'See LeadQuik');
+    expect(leadquik).toHaveAttribute('href', 'https://leadquik.com');
+    expect((leadquik.getAttribute('rel') ?? '').split(/\s+/)).toEqual(expect.arrayContaining(['noopener', 'noreferrer']));
   });
 });
 
@@ -181,10 +238,13 @@ describe('About', () => {
 });
 
 describe('the full CTA inventory', () => {
-  it('is exactly the seven agreed ids across the sections', () => {
+  it('is exactly the agreed ids across the sections', () => {
     const ids = new Set<string>();
     const sections = [
       <Hero key="hero" />,
+      <PainPoints key="pains" />,
+      <Fixes key="fixes" />,
+      <HowItWorks key="how" />,
       <Work key="work" />,
       <ThemeProvider key="featured">
         <FeaturedApp />
@@ -205,11 +265,17 @@ describe('the full CTA inventory', () => {
         'about_contact',
         'concierge_try',
         'consulting_book',
-        'hero_contact',
-        'hero_products',
+        'fixes_leadquik',
+        'fixes_primary',
+        'fixes_try',
+        'hero_primary',
+        'hero_try',
+        'how_primary',
         'nav_contact',
+        'why_primary',
         'products_start_conversation',
       ].sort()
     );
-  });
+    // Nine full sections render here, so allow more than the default five seconds.
+  }, 20_000);
 });
